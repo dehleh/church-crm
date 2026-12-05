@@ -13,6 +13,7 @@ router.post('/upload-branding', authorize('admin', 'pastor', 'director'), reject
 router.get('/messaging', authorize('admin', 'pastor'), rejectBranchScoped, c.getMessagingConfig);
 router.put('/messaging', authorize('admin', 'pastor'), rejectBranchScoped, c.updateMessagingConfig);
 router.post('/messaging/test', authorize('admin', 'pastor'), rejectBranchScoped, c.testMessaging);
+router.get('/messaging/email-status', authorize('admin', 'pastor'), rejectBranchScoped, c.getEmailStatus);
 router.put('/church', authorize('admin', 'pastor'), rejectBranchScoped, [
   body('name').optional().trim(),
 ], handleValidationErrors, c.updateChurchSettings);

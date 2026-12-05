@@ -5,11 +5,16 @@ import { Toaster } from 'react-hot-toast';
 import App from './App';
 import './index.css';
 import { initializeCachedTheme, resolveDomainBranding } from './utils/theme';
+import { registerServiceWorker } from './utils/pushNotifications';
 
 // Initialize cached church branding & color variables before React mount
 initializeCachedTheme();
 // Dynamically resolve custom church subdomains (e.g., cos.tbclekki.org) on initial load
 resolveDomainBranding();
+// Register PWA Service Worker globally so Chrome/Android/iOS installability and push alerts are always ready
+if (typeof window !== 'undefined') {
+  registerServiceWorker();
+}
 
 // Optional Sentry init (only if DSN provided at build time)
 if (import.meta.env.VITE_SENTRY_DSN) {

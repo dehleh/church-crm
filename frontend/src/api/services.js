@@ -89,6 +89,7 @@ export const eventsAPI = {
   recordAttendance: (id, data) => api.post(`/events/${id}/attendance`, data),
   getAttendance: (id) => api.get(`/events/${id}/attendance`),
   saveHeadcount: (id, data) => api.post(`/events/${id}/headcount`, data),
+  ensureWeeklyServices: () => api.post('/events/weekly/ensure'),
 };
 
 export const financeAPI = {
@@ -471,6 +472,11 @@ export const notificationsAPI = {
   list: (params) => api.get('/notifications', { params }),
   markRead: (id) => api.patch(`/notifications/${id}/read`),
   markAllRead: () => api.post('/notifications/read-all'),
+  getVapidKey: () => api.get('/notifications/push/vapid-key'),
+  getPushStatus: () => api.get('/notifications/push/status'),
+  subscribePush: (data) => api.post('/notifications/push/subscribe', data),
+  unsubscribePush: (data) => api.post('/notifications/push/unsubscribe', data),
+  testPush: () => api.post('/notifications/push/test'),
 };
 
 

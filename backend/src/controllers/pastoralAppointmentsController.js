@@ -2,6 +2,8 @@ const { query } = require('../config/database');
 const { v4: uuidv4 } = require('uuid');
 const logger = require('../config/logger');
 const { sendSMS, sendWhatsApp } = require('../services/smsService');
+const pushNotificationService = require('../services/pushNotificationService');
+const { notifyStaffRoles } = require('../services/staffAlertService');
 
 /**
  * Format meeting time for notifications.
@@ -122,7 +124,18 @@ const createAppointment = async (req, res) => {
       }
     }
 
-    // 4. Dispatch SMS / WhatsApp if requested
+    // 4. Fire instant mobile Web Push pop-ups to targeted members after records are committed
+    for (const appt of created) {
+      pushNotificationService.sendPushToMember(appt.member_id, {
+        title: `${urgency === 'urgent' ? '🚨 URGENT ' : '📌 '}Pastoral Notice: ${title.trim()}`,
+        body: `Pastor ${resolvedPastorName} invites you to meet on ${formattedTime} at ${venue.trim()}. Tap to confirm.`,
+        url: church.slug ? `/portal/${church.slug}/home` : '/',
+        tag: `pastoral-notice-${appt.id}`,
+        requireInteraction: true,
+      }).catch(() => {});
+    }
+
+    // 5. Dispatch SMS / WhatsApp if requested
     if (targetPhones.length > 0 && (notifyWhatsApp || notifySms)) {
       const churchName = church.name || 'Church';
       const urgencyPrefix = urgency === 'urgent' ? '⚠️ URGENT ' : urgency === 'high' ? '📌 ' : '';
@@ -266,6 +279,17 @@ const getAppointment = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Pastoral appointment not found' });
     }
 
+    notifyStaffRoles({
+      churchId: req.churchId,
+      branchId: rows[0].branch_id || null,
+      type: 'pastoral_acknowledged',
+      title: `Pastoral Notice Confirmed: ${rows[0].title}`,
+      message: `${req.member?.first_name || 'Member'} ${req.member?.last_name || ''} acknowledged the meeting notice with ${rows[0].pastor_name}.`.trim(),
+      entityType: 'pastoral_appointment',
+      entityId: rows[0].id,
+      actionUrl: '/counseling',
+    }).catch(() => {});
+
     return res.json({ success: true, data: rows[0] });
   } catch (err) {
     logger.error('getAppointment failed', { error: err.message });
@@ -300,6 +324,17 @@ const updateAppointmentStatus = async (req, res) => {
     if (!rows[0]) {
       return res.status(404).json({ success: false, message: 'Pastoral appointment not found' });
     }
+
+    notifyStaffRoles({
+      churchId: req.churchId,
+      branchId: rows[0].branch_id || null,
+      type: 'pastoral_acknowledged',
+      title: `Pastoral Notice Confirmed: ${rows[0].title}`,
+      message: `${req.member?.first_name || 'Member'} ${req.member?.last_name || ''} acknowledged the meeting notice with ${rows[0].pastor_name}.`.trim(),
+      entityType: 'pastoral_appointment',
+      entityId: rows[0].id,
+      actionUrl: '/counseling',
+    }).catch(() => {});
 
     return res.json({
       success: true,
@@ -376,6 +411,17 @@ const deleteAppointment = async (req, res) => {
       return res.status(404).json({ success: false, message: 'Pastoral appointment not found' });
     }
 
+    notifyStaffRoles({
+      churchId: req.churchId,
+      branchId: rows[0].branch_id || null,
+      type: 'pastoral_acknowledged',
+      title: `Pastoral Notice Confirmed: ${rows[0].title}`,
+      message: `${req.member?.first_name || 'Member'} ${req.member?.last_name || ''} acknowledged the meeting notice with ${rows[0].pastor_name}.`.trim(),
+      entityType: 'pastoral_appointment',
+      entityId: rows[0].id,
+      actionUrl: '/counseling',
+    }).catch(() => {});
+
     return res.json({ success: true, message: 'Pastoral appointment deleted successfully' });
   } catch (err) {
     logger.error('deleteAppointment failed', { error: err.message });
@@ -427,6 +473,17 @@ const acknowledgeMyAppointment = async (req, res) => {
     if (!rows[0]) {
       return res.status(404).json({ success: false, message: 'Pastoral appointment not found' });
     }
+
+    notifyStaffRoles({
+      churchId: req.churchId,
+      branchId: rows[0].branch_id || null,
+      type: 'pastoral_acknowledged',
+      title: `Pastoral Notice Confirmed: ${rows[0].title}`,
+      message: `${req.member?.first_name || 'Member'} ${req.member?.last_name || ''} acknowledged the meeting notice with ${rows[0].pastor_name}.`.trim(),
+      entityType: 'pastoral_appointment',
+      entityId: rows[0].id,
+      actionUrl: '/counseling',
+    }).catch(() => {});
 
     return res.json({
       success: true,

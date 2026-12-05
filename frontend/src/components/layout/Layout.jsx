@@ -7,14 +7,24 @@ import {
   MessageSquare, ShieldCheck, BarChart2, PiggyBank, CheckSquare,
   Settings, PhoneCall, Users2, Package, HandHeart, Heart,
   User, KeyRound, ClipboardList, Globe, Home, BookOpen, GraduationCap,
-  Clock, CreditCard, Sparkles, Target
+  Clock, CreditCard, Sparkles, Target, Smartphone, BellRing, Send
 } from 'lucide-react';
+import toast from 'react-hot-toast';
 import { useAuth } from '../../context/AuthContext';
 import { hasRole, getRoleTitle } from '../../utils/rbac';
 import GlobalSearch from '../ui/GlobalSearch';
 import { getAssetUrl } from '../../api/client';
 import { notificationsAPI } from '../../api/services';
 import { applyChurchTheme } from '../../utils/theme';
+import {
+  isPushSupported,
+  isIosDevice,
+  isStandalone,
+  getExistingSubscription,
+  subscribeUserToPush,
+  showLocalSystemPopup,
+} from '../../utils/pushNotifications';
+import { triggerActiveAlertPopup, hasAlertPopped } from '../ui/ActiveAlertPopup';
 import clsx from 'clsx';
 
 const NAV = [
@@ -82,28 +92,166 @@ export default function Layout() {
   const [notifications, setNotifications] = useState([]);
   const [unreadCount, setUnreadCount] = useState(0);
   const [notifLoading, setNotifLoading] = useState(false);
+  const [pushSubscribed, setPushSubscribed] = useState(false);
+  const [enablingPush, setEnablingPush] = useState(false);
+  const [testingPush, setTestingPush] = useState(false);
+  const [deferredInstallPrompt, setDeferredInstallPrompt] = useState(null);
+  const [dismissedPushBanner, setDismissedPushBanner] = useState(
+    () => sessionStorage.getItem('dismiss_staff_push_banner') === 'true'
+  );
   const notifRef = useRef(null);
   const profileRef = useRef(null);
 
-  const loadNotifications = useCallback(async () => {
+  const pushSupported = isPushSupported();
+  const isIos = isIosDevice();
+  const standalone = isStandalone();
+
+  const loadNotifications = useCallback(async ({ triggerPopups = true } = {}) => {
     if (!user) return;
     try {
       setNotifLoading(true);
       const { data } = await notificationsAPI.list({ limit: 15 });
-      setNotifications(data.data || []);
+      const items = data.data || [];
+      setNotifications(items);
       setUnreadCount(Number(data.unreadCount || 0));
+
+      if (triggerPopups) {
+        const freshUnread = items.filter((n) => !n.is_read && !hasAlertPopped(n.id));
+        freshUnread.slice(0, 2).reverse().forEach((n) => {
+          triggerActiveAlertPopup({
+            id: n.id,
+            title: n.title,
+            message: n.message,
+            actionUrl: n.action_url || '/dashboard',
+            tag: `staff-notif-${n.id}`,
+            onOpen: () => {
+              notificationsAPI.markRead(n.id).catch(() => {});
+              setNotifications((prev) => prev.map((it) => (it.id === n.id ? { ...it, is_read: true } : it)));
+              setUnreadCount((c) => Math.max(0, c - 1));
+              if (n.action_url) navigate(n.action_url);
+            },
+          });
+        });
+      }
     } catch {
       // Ignore transient poll errors
     } finally {
       setNotifLoading(false);
     }
-  }, [user]);
+  }, [user, navigate]);
 
   useEffect(() => {
-    loadNotifications();
-    const timer = setInterval(loadNotifications, 60000);
-    return () => clearInterval(timer);
+    loadNotifications({ triggerPopups: true });
+    // Poll every 15s for active near-real-time pop-ups across screens
+    const timer = setInterval(() => loadNotifications({ triggerPopups: true }), 15000);
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') {
+        loadNotifications({ triggerPopups: true });
+      }
+    };
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+    };
   }, [loadNotifications]);
+
+  // Monitor PWA installability, push subscription status & live Service Worker push messages
+  useEffect(() => {
+    if (pushSupported) {
+      getExistingSubscription().then((sub) => setPushSubscribed(Boolean(sub)));
+    }
+
+    const onBeforeInstall = (e) => {
+      e.preventDefault();
+      setDeferredInstallPrompt(e);
+    };
+    const onInstalled = () => setDeferredInstallPrompt(null);
+
+    const onSwMessage = (event) => {
+      if (event.data?.type === 'CHURCHOS_PUSH_ALERT') {
+        const p = event.data.payload || {};
+        triggerActiveAlertPopup({
+          id: p.tag,
+          title: p.title || 'ChurchOS Alert',
+          message: p.message || '',
+          actionUrl: p.actionUrl || '/dashboard',
+          fireSystemNotification: false,
+          onOpen: p.actionUrl ? () => navigate(p.actionUrl) : undefined,
+        });
+        loadNotifications({ triggerPopups: false });
+      } else if (event.data?.type === 'CHURCHOS_NAVIGATE' && event.data.url) {
+        navigate(event.data.url);
+      }
+    };
+
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    window.addEventListener('appinstalled', onInstalled);
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', onSwMessage);
+    }
+    return () => {
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+      window.removeEventListener('appinstalled', onInstalled);
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.removeEventListener('message', onSwMessage);
+      }
+    };
+  }, [pushSupported, navigate, loadNotifications]);
+
+  const handleInstallPwa = async () => {
+    if (!deferredInstallPrompt) return;
+    deferredInstallPrompt.prompt();
+    const { outcome } = await deferredInstallPrompt.userChoice;
+    if (outcome === 'accepted') {
+      toast.success('ChurchOS installed on your device!');
+      setDeferredInstallPrompt(null);
+    }
+  };
+
+  const handleEnableStaffPush = async () => {
+    setEnablingPush(true);
+    try {
+      const { data } = await notificationsAPI.getVapidKey();
+      const vapidKey = data?.data?.publicKey;
+      if (!vapidKey) throw new Error('Push key unavailable');
+
+      const subscription = await subscribeUserToPush(vapidKey);
+      await notificationsAPI.subscribePush({ subscription });
+      setPushSubscribed(true);
+      toast.success('Active phone & screen pop-up alerts enabled!');
+      await showLocalSystemPopup({
+        title: '🔔 ChurchOS Pop-ups Active',
+        body: 'Budgets, requisitions, purchase orders, and urgent church alerts will pop up right on your screen.',
+        url: '/dashboard',
+        tag: 'staff-push-activated',
+      });
+    } catch (err) {
+      toast.error(err.message || 'Please allow notifications in your browser settings.');
+    } finally {
+      setEnablingPush(false);
+    }
+  };
+
+  const handleTestStaffPopup = async () => {
+    setTestingPush(true);
+    try {
+      await notificationsAPI.testPush();
+      await showLocalSystemPopup({
+        title: '🔔 ChurchOS Active Alert Test',
+        body: 'This is how live ChurchOS pop-up notifications appear on your device!',
+        url: '/dashboard',
+        tag: `staff-test-${Date.now()}`,
+      });
+      await loadNotifications({ triggerPopups: true });
+    } catch {
+      toast.error('Failed to send test alert');
+    } finally {
+      setTestingPush(false);
+    }
+  };
 
   const handleNotificationClick = async (n) => {
     if (!n.is_read) {
@@ -347,6 +495,26 @@ export default function Layout() {
               <Globe size={12} /> Platform
             </button>
           )}
+          {deferredInstallPrompt && (
+            <button
+              onClick={handleInstallPwa}
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold shadow-xs transition-colors"
+              title="Install ChurchOS App to your Home Screen or Desktop"
+            >
+              <Smartphone size={13} /> Install App
+            </button>
+          )}
+          {pushSupported && !pushSubscribed && (
+            <button
+              onClick={handleEnableStaffPush}
+              disabled={enablingPush}
+              className="hidden md:inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-amber-100 hover:bg-amber-200 text-amber-900 text-xs font-semibold border border-amber-300 transition-colors"
+              title="Turn on instant OS/phone pop-up notifications"
+            >
+              <BellRing size={13} className="animate-bounce" />
+              {enablingPush ? 'Enabling...' : 'Enable Pop-up Alerts'}
+            </button>
+          )}
           <div className="relative" ref={notifRef}>
             <button
               onClick={() => {
@@ -405,7 +573,14 @@ export default function Layout() {
                     ))
                   )}
                 </div>
-                <div className="px-4 py-2.5 border-t border-gray-100 text-center">
+                <div className="px-4 py-2.5 border-t border-gray-100 flex items-center justify-between gap-2">
+                  <button
+                    onClick={handleTestStaffPopup}
+                    disabled={testingPush}
+                    className="inline-flex items-center gap-1 text-xs font-medium text-emerald-700 hover:underline disabled:opacity-50"
+                  >
+                    <Send size={11} /> {testingPush ? 'Testing...' : 'Test Pop-up'}
+                  </button>
                   <button onClick={() => { setShowNotifications(false); navigate('/communications'); }} className="text-xs text-brand-600 hover:underline">View all communications</button>
                 </div>
               </div>
@@ -469,6 +644,53 @@ export default function Layout() {
             >
               <Globe size={12} /> Return to Platform Console
             </button>
+          </div>
+        )}
+
+        {/* Active Phone / Desktop PWA Install & Push Notification Bar */}
+        {!dismissedPushBanner && (deferredInstallPrompt || (pushSupported && !pushSubscribed) || (isIos && !standalone)) && (
+          <div className="bg-gradient-to-r from-indigo-950 via-indigo-900 to-slate-900 text-white px-4 sm:px-6 py-2.5 flex flex-wrap items-center justify-between gap-3 border-b border-indigo-800/60 flex-shrink-0">
+            <div className="flex items-center gap-2.5 text-xs">
+              <div className="w-7 h-7 rounded-lg bg-amber-400 text-slate-950 flex items-center justify-center flex-shrink-0">
+                <BellRing size={14} />
+              </div>
+              <span>
+                {isIos && !standalone ? (
+                  <><strong>Install on iPhone:</strong> Tap Safari <strong>Share</strong> → <strong>Add to Home Screen</strong> to receive lock-screen pop-up alerts.</>
+                ) : (
+                  <><strong>Stay Alert Everywhere:</strong> Install ChurchOS on your phone/desktop and turn on instant pop-up alerts for budgets, requisitions & church notices.</>
+                )}
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              {deferredInstallPrompt && (
+                <button
+                  onClick={handleInstallPwa}
+                  className="px-3 py-1 rounded-lg bg-white/15 hover:bg-white/25 text-white text-xs font-semibold transition-colors"
+                >
+                  📲 Install App
+                </button>
+              )}
+              {pushSupported && !pushSubscribed && !(isIos && !standalone) && (
+                <button
+                  onClick={handleEnableStaffPush}
+                  disabled={enablingPush}
+                  className="px-3 py-1 rounded-lg bg-amber-400 hover:bg-amber-300 text-slate-950 text-xs font-bold transition-colors disabled:opacity-60"
+                >
+                  {enablingPush ? 'Enabling...' : 'Enable Pop-up Alerts'}
+                </button>
+              )}
+              <button
+                onClick={() => {
+                  sessionStorage.setItem('dismiss_staff_push_banner', 'true');
+                  setDismissedPushBanner(true);
+                }}
+                className="text-indigo-200 hover:text-white text-xs px-1.5"
+                aria-label="Dismiss install banner"
+              >
+                ✕
+              </button>
+            </div>
           </div>
         )}
 

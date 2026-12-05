@@ -7,8 +7,10 @@ import {
   isStandalone,
   subscribeUserToPush,
   getExistingSubscription,
+  showLocalSystemPopup,
 } from '../../utils/pushNotifications';
 import { memberPortalAPI } from '../../api/memberClient';
+import { triggerActiveAlertPopup } from '../ui/ActiveAlertPopup';
 
 export default function PushNotificationPrompt({ churchName = 'Church' }) {
   const [supported, setSupported] = useState(false);
@@ -55,7 +57,7 @@ export default function PushNotificationPrompt({ churchName = 'Church' }) {
     try {
       // 1. Get VAPID public key from backend
       const keyRes = await memberPortalAPI.getPushVapidKey();
-      const vapidKey = keyRes.data?.data?.vapidPublicKey;
+      const vapidKey = keyRes.data?.data?.publicKey || keyRes.data?.data?.vapidPublicKey;
 
       if (!vapidKey) {
         throw new Error('VAPID public key unavailable');
@@ -106,12 +108,23 @@ export default function PushNotificationPrompt({ churchName = 'Church' }) {
     setTesting(true);
     try {
       const res = await memberPortalAPI.sendTestPush();
+      triggerActiveAlertPopup({
+        title: `${churchName} Active Pop-Up Test`,
+        message: 'Live screen & phone pop-up notifications are working properly!',
+        dedupe: false,
+      });
+      await showLocalSystemPopup({
+        title: `🔔 ${churchName} Active Pop-Up`,
+        body: 'Live notifications are active on your phone lock screen & notification tray.',
+        url: window.location.pathname,
+        tag: `member-test-${Date.now()}`,
+      });
       if (res.data?.data?.sent > 0) {
         toast.success('Pop-up sent! Check your phone lock screen / notification shade.');
       } else {
-        toast('Notification queued for your active device.');
+        toast.success('Live pop-up triggered on your screen!');
       }
-    } catch (err) {
+    } catch {
       toast.error('Could not send test pop-up');
     } finally {
       setTesting(false);

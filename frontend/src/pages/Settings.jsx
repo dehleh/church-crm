@@ -98,6 +98,8 @@ export default function Settings() {
   const [messaging, setMessaging] = useState({ email: {}, sms: {}, whatsapp: {} });
   const [testRecipient, setTestRecipient] = useState({ email: '', sms: '', whatsapp: '' });
   const [testing, setTesting] = useState('');
+  const [verifyingBrevo, setVerifyingBrevo] = useState(false);
+  const [brevoStatus, setBrevoStatus] = useState(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
 
@@ -541,6 +543,24 @@ export default function Settings() {
       toast.error(err.response?.data?.message || 'Test failed', { duration: 6000 });
     } finally {
       setTesting('');
+    }
+  };
+
+  const handleVerifyBrevo = async () => {
+    setVerifyingBrevo(true);
+    try {
+      const { data } = await api.get('/settings/messaging/email-status');
+      const health = data?.data?.brevoHealth;
+      setBrevoStatus(health || null);
+      if (health?.connected) {
+        toast.success(`Brevo connected (${health.email || 'Active Relay'})`);
+      } else {
+        toast.error(health?.error || 'Brevo is not connected yet');
+      }
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to verify Brevo status');
+    } finally {
+      setVerifyingBrevo(false);
     }
   };
 
@@ -2374,7 +2394,7 @@ export default function Settings() {
                     <div className="w-10 h-10 rounded-xl bg-blue-50 flex items-center justify-center text-blue-600"><Mail size={20} /></div>
                     <div>
                       <h3 className="font-display font-bold text-gray-900">Email Notifications & Broadcasts</h3>
-                      <p className="text-xs text-gray-400">Custom SMTP, SendGrid, or Modern Resend API</p>
+                      <p className="text-xs text-gray-400">Brevo API (Primary), Custom SMTP, Resend, or SendGrid</p>
                     </div>
                   </div>
                   <button onClick={() => setMessaging(m => ({ ...m, email: { ...m.email, enabled: !m.email?.enabled } }))}
@@ -2386,8 +2406,9 @@ export default function Settings() {
                 <div className="space-y-4">
                   <div>
                     <label className="label">Email Delivery Provider</label>
-                    <select className="input font-medium" value={messaging.email?.provider || 'smtp'} onChange={setM('email', 'provider')}>
-                      <option value="resend">Resend API (Recommended for Cloud Hosting — Uses HTTPS Port 443)</option>
+                    <select className="input font-medium" value={messaging.email?.provider || 'brevo'} onChange={setM('email', 'provider')}>
+                      <option value="brevo">Brevo API (Primary Platform Provider — HTTPS Port 443)</option>
+                      <option value="resend">Resend API (HTTPS Port 443)</option>
                       <option value="smtp">Custom SMTP (cPanel, Google Workspace, Zoho, Microsoft 365, Mailgun)</option>
                       <option value="sendgrid">SendGrid API</option>
                     </select>
@@ -2399,20 +2420,20 @@ export default function Settings() {
                       <div className="space-y-1">
                         <strong className="text-amber-950 block">Cloud Hosting Outbound Port Notice (Railway / Render / AWS):</strong>
                         <p className="text-amber-800 leading-relaxed">
-                          Cloud containers on Railway block all outbound raw socket ports (25, 465, 587) to prevent spam. If your SMTP server connection times out, switch to <strong>Resend API</strong> (free, communicates over HTTPS Port 443 with 0ms port blocks) or upgrade your Railway plan to Pro.
+                          Cloud containers on Railway block all outbound raw socket ports (25, 465, 587) to prevent spam. If your SMTP server connection times out, switch to <strong>Brevo API</strong> (primary platform relay over HTTPS Port 443 with zero port blocks).
                         </p>
                         <button
                           type="button"
-                          onClick={() => setMessaging(m => ({ ...m, email: { ...m.email, provider: 'resend' } }))}
+                          onClick={() => setMessaging(m => ({ ...m, email: { ...m.email, provider: 'brevo' } }))}
                           className="mt-1 text-xs font-semibold text-brand-700 hover:text-brand-900 underline flex items-center gap-1 cursor-pointer"
                         >
-                          Switch to Resend API (Instant 1-Click Fix) →
+                          Switch to Brevo API (Recommended) →
                         </button>
                       </div>
                     </div>
                   )}
 
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>
                       <label className="label">From Display Name</label>
                       <input className="input" placeholder="Grace Community Church" value={messaging.email?.fromName || ''} onChange={setM('email', 'fromName')} />
@@ -2421,7 +2442,51 @@ export default function Settings() {
                       <label className="label">From Email Address</label>
                       <input className="input" placeholder="notifications@mychurch.org" value={messaging.email?.fromEmail || ''} onChange={setM('email', 'fromEmail')} />
                     </div>
+                    <div>
+                      <label className="label">Reply-To Email (Optional)</label>
+                      <input className="input" placeholder="pastor@mychurch.org" value={messaging.email?.replyTo || ''} onChange={setM('email', 'replyTo')} />
+                    </div>
                   </div>
+
+                  {(!messaging.email?.provider || messaging.email?.provider === 'brevo') && (
+                    <div className="p-4 rounded-xl bg-emerald-50/50 border border-emerald-200 space-y-3">
+                      <div className="flex flex-wrap items-center justify-between gap-2">
+                        <div className="text-xs text-emerald-900">
+                          <strong>Brevo API v3</strong> is ChurchOS&apos;s primary email engine for alerts, onboarding, receipts, and bulk broadcasts with automatic retries and recipient privacy.
+                        </div>
+                        <button
+                          type="button"
+                          onClick={handleVerifyBrevo}
+                          disabled={verifyingBrevo}
+                          className="text-xs font-semibold px-2.5 py-1.5 rounded-lg bg-white border border-emerald-300 text-emerald-800 hover:bg-emerald-50 whitespace-nowrap"
+                        >
+                          {verifyingBrevo ? 'Checking...' : 'Verify Brevo Status'}
+                        </button>
+                      </div>
+                      {messaging.email?.platformBrevoConfigured && (
+                        <div className="text-xs text-emerald-800 bg-white/80 border border-emerald-200 rounded-lg px-3 py-2">
+                          Platform Brevo relay is active. Leave the church API key blank to use the platform relay, or paste your own key from <a href="https://app.brevo.com/settings/keys/api" target="_blank" rel="noopener noreferrer" className="underline font-semibold">Brevo API Keys</a>.
+                        </div>
+                      )}
+                      {brevoStatus && (
+                        <div className={`text-xs rounded-lg px-3 py-2 border ${brevoStatus.connected ? 'bg-emerald-100/60 border-emerald-300 text-emerald-900' : 'bg-amber-50 border-amber-200 text-amber-900'}`}>
+                          {brevoStatus.connected
+                            ? `Connected to Brevo account${brevoStatus.email ? `: ${brevoStatus.email}` : ''}`
+                            : `Brevo check: ${brevoStatus.error || 'Not configured'}`}
+                        </div>
+                      )}
+                      <div>
+                        <label className="label">Brevo API Key {messaging.email?.platformBrevoConfigured ? '(Optional Church Override)' : '*'}</label>
+                        <input
+                          type="password"
+                          className="input font-mono text-sm"
+                          placeholder="xkeysib-xxxxxxxxxxxxxxxx"
+                          value={messaging.email?.brevoApiKey || ''}
+                          onChange={setM('email', 'brevoApiKey')}
+                        />
+                      </div>
+                    </div>
+                  )}
 
                   {messaging.email?.provider === 'resend' && (
                     <div className="p-4 rounded-xl bg-blue-50/50 border border-blue-100 space-y-3">

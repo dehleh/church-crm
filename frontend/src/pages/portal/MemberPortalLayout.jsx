@@ -1,13 +1,15 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useCallback } from 'react';
 import { Outlet, NavLink, useNavigate, useParams, Navigate } from 'react-router-dom';
 import {
   Home, User, DollarSign, Calendar, HandHeart, LogOut, Loader2,
   Heart, MessageCircle, Users, Menu, X, MapPin, BookOpen, GraduationCap,
-  Cake, Film, Bell, Sparkles, ShieldAlert
+  Cake, Film, Bell, Sparkles, ShieldAlert, Smartphone
 } from 'lucide-react';
 import { memberPortalAPI } from '../../api/memberClient';
 import { getAssetUrl } from '../../api/client';
 import { applyChurchTheme } from '../../utils/theme';
+import { triggerActiveAlertPopup } from '../../components/ui/ActiveAlertPopup';
+import toast from 'react-hot-toast';
 
 const NAV = [
   { to: 'home',          label: 'Home',                 icon: Home },
@@ -35,9 +37,46 @@ export default function MemberPortalLayout() {
   const [me, setMe] = useState(null);
   const [loading, setLoading] = useState(true);
   const [open, setOpen] = useState(false);
+  const [deferredInstall, setDeferredInstall] = useState(null);
   const token = localStorage.getItem('memberToken');
 
   const refresh = () => memberPortalAPI.getProfile().then(r => setMe(r.data.data));
+
+  const pollActiveMemberAlerts = useCallback(async () => {
+    if (!token) return;
+    try {
+      const [apptRes, annRes] = await Promise.all([
+        memberPortalAPI.myPastoralAppointments().catch(() => ({ data: { data: [] } })),
+        memberPortalAPI.announcements().catch(() => ({ data: { data: [] } })),
+      ]);
+      const pendingAppts = (apptRes.data?.data || []).filter((a) => a.status === 'pending');
+      pendingAppts.slice(0, 1).forEach((appt) => {
+        triggerActiveAlertPopup({
+          id: `member-appt-${appt.id}`,
+          title: `📌 Pastoral Notice: ${appt.title}`,
+          message: `${appt.pastor_name} requests to see you at ${appt.venue}. Tap to acknowledge.`,
+          actionUrl: `/portal/${churchSlug}/home`,
+          onOpen: () => navigate(`/portal/${churchSlug}/home`),
+        });
+      });
+
+      const latestAnn = (annRes.data?.data || [])[0];
+      if (latestAnn?.id) {
+        const ageMs = latestAnn.created_at ? (Date.now() - new Date(latestAnn.created_at).getTime()) : 0;
+        if (ageMs < 48 * 60 * 60 * 1000) {
+          triggerActiveAlertPopup({
+            id: `member-ann-${latestAnn.id}`,
+            title: `📢 ${latestAnn.title}`,
+            message: latestAnn.body,
+            actionUrl: `/portal/${churchSlug}/announcements`,
+            onOpen: () => navigate(`/portal/${churchSlug}/announcements`),
+          });
+        }
+      }
+    } catch {
+      // Ignore transient poll errors
+    }
+  }, [token, churchSlug, navigate]);
 
   useEffect(() => {
     if (!token) { setLoading(false); return; }
@@ -45,6 +84,59 @@ export default function MemberPortalLayout() {
       .catch(() => { localStorage.removeItem('memberToken'); })
       .finally(() => setLoading(false));
   }, [token]);
+
+  useEffect(() => {
+    if (!token) return;
+    pollActiveMemberAlerts();
+    const timer = setInterval(pollActiveMemberAlerts, 20000);
+    const onFocus = () => {
+      if (document.visibilityState === 'visible') pollActiveMemberAlerts();
+    };
+    const onBeforeInstall = (e) => {
+      e.preventDefault();
+      setDeferredInstall(e);
+    };
+    const onSwMessage = (event) => {
+      if (event.data?.type === 'CHURCHOS_PUSH_ALERT') {
+        const p = event.data.payload || {};
+        triggerActiveAlertPopup({
+          id: p.tag,
+          title: p.title || 'Church Alert',
+          message: p.message || '',
+          actionUrl: p.actionUrl || `/portal/${churchSlug}/home`,
+          fireSystemNotification: false,
+          onOpen: () => navigate(p.actionUrl || `/portal/${churchSlug}/home`),
+        });
+      } else if (event.data?.type === 'CHURCHOS_NAVIGATE' && event.data.url) {
+        navigate(event.data.url);
+      }
+    };
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onFocus);
+    window.addEventListener('beforeinstallprompt', onBeforeInstall);
+    if ('serviceWorker' in navigator) {
+      navigator.serviceWorker.addEventListener('message', onSwMessage);
+    }
+    return () => {
+      clearInterval(timer);
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onFocus);
+      window.removeEventListener('beforeinstallprompt', onBeforeInstall);
+      if ('serviceWorker' in navigator) {
+        navigator.serviceWorker.removeEventListener('message', onSwMessage);
+      }
+    };
+  }, [token, churchSlug, navigate, pollActiveMemberAlerts]);
+
+  const handleInstallApp = async () => {
+    if (!deferredInstall) return;
+    deferredInstall.prompt();
+    const { outcome } = await deferredInstall.userChoice;
+    if (outcome === 'accepted') {
+      toast.success('App installed to your phone home screen!');
+      setDeferredInstall(null);
+    }
+  };
 
   useEffect(() => {
     if (me) {
@@ -125,7 +217,15 @@ export default function MemberPortalLayout() {
           </NavLink>
         ))}
       </nav>
-      <div className="p-3 border-t border-gray-100">
+      <div className="p-3 border-t border-gray-100 space-y-2">
+        {deferredInstall && (
+          <button
+            onClick={handleInstallApp}
+            className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-xs font-bold text-white bg-brand-600 hover:bg-brand-700 transition-colors"
+          >
+            <Smartphone size={14} /> Install App on Phone
+          </button>
+        )}
         <button
           onClick={logout}
           className="w-full flex items-center justify-center gap-2 px-3 py-2 rounded-lg text-sm font-semibold text-gray-600 hover:bg-red-50 hover:text-red-600 transition-colors"
@@ -143,11 +243,21 @@ export default function MemberPortalLayout() {
           <Menu size={20} />
         </button>
         <div className="font-bold text-gray-900 text-sm truncate">{me.churchName}</div>
-        {me.profilePhotoUrl ? (
-          <img src={me.profilePhotoUrl} alt="" className="w-8 h-8 rounded-full object-cover" />
-        ) : (
-          <div className="w-8 h-8 rounded-full bg-brand-100 text-brand-700 flex items-center justify-center text-xs font-bold">{initials}</div>
-        )}
+        <div className="flex items-center gap-2">
+          {deferredInstall && (
+            <button
+              onClick={handleInstallApp}
+              className="px-2.5 py-1 rounded-full bg-brand-600 text-white text-[11px] font-bold"
+            >
+              Install
+            </button>
+          )}
+          {me.profilePhotoUrl ? (
+            <img src={me.profilePhotoUrl} alt="" className="w-8 h-8 rounded-full object-cover" />
+          ) : (
+            <div className="w-8 h-8 rounded-full bg-brand-100 text-brand-700 flex items-center justify-center text-xs font-bold">{initials}</div>
+          )}
+        </div>
       </header>
 
       {open && (

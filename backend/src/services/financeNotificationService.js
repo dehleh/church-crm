@@ -2,6 +2,7 @@ const { query } = require('../config/database');
 const { v4: uuidv4 } = require('uuid');
 const logger = require('../config/logger');
 const { sendEmail } = require('./emailService');
+const pushNotificationService = require('./pushNotificationService');
 
 const FINANCIAL_TEAM_ROLES = ['finance', 'financial_team', 'accountant'];
 const PASTORATE_ROLES = ['senior_pastor', 'head_pastor', 'pastor', 'branch_pastor'];
@@ -76,11 +77,24 @@ async function notifyFinancialTeamAndPastorate({
       }
     }
 
-    // 2. Dispatch email alerts asynchronously
     const formattedAmount = amount !== null && amount !== undefined
       ? `${churchCurrency} ${Number(amount).toLocaleString()}`
       : null;
 
+    // 2. Dispatch active Web Push pop-ups to Financial Team & Pastorate devices
+    pushNotificationService.sendPushToUsers(
+      recipients.map((r) => r.id),
+      {
+        title,
+        body: `${message}${formattedAmount ? ` (${formattedAmount})` : ''}`,
+        url: actionUrl,
+        tag: `${type || 'finance-alert'}-${entityId || Date.now()}`,
+        requireInteraction: true,
+        category: type,
+      }
+    ).catch((err) => logger.warn('Financial notification web push notice', { error: err.message }));
+
+    // 3. Dispatch email alerts asynchronously
     Promise.allSettled(
       recipients
         .filter((r) => Boolean(r.email))

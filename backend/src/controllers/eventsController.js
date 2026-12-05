@@ -410,6 +410,7 @@ const recordHeadcount = async (req, res) => {
     online = 0,
     notes = '',
     countedBy = '',
+    countingTiming = 'during_offering',
     sections = []
   } = req.body;
 
@@ -423,6 +424,10 @@ const recordHeadcount = async (req, res) => {
     const totalInPerson = menNum + womenNum + childrenNum + visitorsNum;
     const totalAttendance = totalInPerson + onlineNum;
 
+    const actorName = (req.user?.first_name || req.user?.firstName)
+      ? `${req.user.first_name || req.user.firstName} ${req.user.last_name || req.user.lastName || ''}`.trim()
+      : 'Usher Team';
+
     const breakdown = {
       men: menNum,
       women: womenNum,
@@ -431,7 +436,8 @@ const recordHeadcount = async (req, res) => {
       online: onlineNum,
       total_in_person: totalInPerson,
       total_overall: totalAttendance,
-      counted_by: countedBy || (req.user?.firstName ? `${req.user.firstName} ${req.user.lastName || ''}`.trim() : 'Usher Team'),
+      counted_by: countedBy || actorName,
+      counting_timing: countingTiming || 'during_offering',
       counted_at: new Date().toISOString(),
       notes: notes || '',
       sections: Array.isArray(sections) ? sections : []
@@ -467,6 +473,152 @@ const recordHeadcount = async (req, res) => {
   }
 };
 
+const DAY_INDEX_MAP = {
+  sunday: 0,
+  monday: 1,
+  tuesday: 2,
+  wednesday: 3,
+  thursday: 4,
+  friday: 5,
+  saturday: 6,
+};
+
+function parseTimeParts(timeStr = '', fallbackHour = 8, fallbackMinute = 0) {
+  const m = String(timeStr).match(/(\d{1,2}):(\d{2})\s*(am|pm)?/i);
+  if (!m) return { hour: fallbackHour, minute: fallbackMinute };
+  let hour = parseInt(m[1], 10);
+  const minute = parseInt(m[2], 10) || 0;
+  const period = (m[3] || '').toLowerCase();
+  if (period === 'pm' && hour < 12) hour += 12;
+  if (period === 'am' && hour === 12) hour = 0;
+  return { hour: Math.min(23, Math.max(0, hour)), minute: Math.min(59, Math.max(0, minute)) };
+}
+
+function toLocalDateKey(dateInput) {
+  const dt = new Date(dateInput);
+  if (Number.isNaN(dt.getTime())) return null;
+  return `${dt.getFullYear()}-${String(dt.getMonth() + 1).padStart(2, '0')}-${String(dt.getDate()).padStart(2, '0')}`;
+}
+
+/**
+ * Idempotently ensure this week's Sunday & Midweek service sessions exist
+ * based on church serviceSchedule settings (or default Sunday/Wednesday schedule).
+ * POST /api/events/weekly/ensure
+ */
+const ensureWeeklyServices = async (req, res) => {
+  try {
+    const now = new Date();
+    // Week window: Sunday 00:00 of current week through Saturday 23:59
+    const weekStart = new Date(now.getFullYear(), now.getMonth(), now.getDate() - now.getDay(), 0, 0, 0, 0);
+    const weekEnd = new Date(weekStart.getFullYear(), weekStart.getMonth(), weekStart.getDate() + 6, 23, 59, 59, 999);
+
+    const churchRes = await query('SELECT settings FROM churches WHERE id = $1', [req.churchId]);
+    const rawSchedule = churchRes?.rows?.[0]?.settings?.serviceSchedule;
+    const schedule = Array.isArray(rawSchedule) ? rawSchedule : [];
+
+    const hasSundayInSchedule = schedule.some((s) => String(s?.day || '').toLowerCase().startsWith('sun'));
+    const hasMidweekInSchedule = schedule.some((s) => {
+      const d = String(s?.day || '').toLowerCase();
+      return d && !d.startsWith('sun') && !d.startsWith('sat');
+    });
+
+    const targets = [];
+    for (const item of schedule) {
+      const dayKey = String(item?.day || '').toLowerCase().trim();
+      const dayIdx = DAY_INDEX_MAP[dayKey];
+      if (dayIdx === undefined) continue;
+      const isSunday = dayIdx === 0;
+      const { hour, minute } = parseTimeParts(item.time, isSunday ? 8 : 18, 0);
+      const dt = new Date(weekStart.getFullYear(), weekStart.getMonth(), weekStart.getDate() + dayIdx, hour, minute, 0, 0);
+      targets.push({
+        title: `${(item.name || (isSunday ? 'Sunday Celebration Service' : 'Midweek Service')).trim()} — ${dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`,
+        eventType: isSunday ? 'sunday_service' : 'midweek',
+        startDatetime: dt.toISOString(),
+        dateStr: toLocalDateKey(dt),
+        location: item.venue || 'Main Auditorium',
+      });
+    }
+
+    if (!hasSundayInSchedule) {
+      const dt = new Date(weekStart.getFullYear(), weekStart.getMonth(), weekStart.getDate(), 8, 0, 0, 0);
+      targets.push({
+        title: `Sunday Celebration Service — ${dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`,
+        eventType: 'sunday_service',
+        startDatetime: dt.toISOString(),
+        dateStr: toLocalDateKey(dt),
+        location: 'Main Auditorium',
+      });
+    }
+
+    if (!hasMidweekInSchedule) {
+      // Default Midweek on Wednesday at 6:00 PM
+      const dt = new Date(weekStart.getFullYear(), weekStart.getMonth(), weekStart.getDate() + 3, 18, 0, 0, 0);
+      targets.push({
+        title: `Midweek Service & Bible Study — ${dt.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })}`,
+        eventType: 'midweek',
+        startDatetime: dt.toISOString(),
+        dateStr: toLocalDateKey(dt),
+        location: 'Main Auditorium',
+      });
+    }
+
+    const existingRes = await query(
+      `SELECT id, event_type, start_datetime
+       FROM events
+       WHERE church_id = $1
+         AND start_datetime >= $2
+         AND start_datetime <= $3`,
+      [req.churchId, weekStart.toISOString(), weekEnd.toISOString()]
+    );
+    const existingRows = existingRes?.rows || [];
+
+    const created = [];
+    for (const target of targets) {
+      const alreadyExists = existingRows.some((ev) => {
+        if (!ev?.start_datetime) return false;
+        return toLocalDateKey(ev.start_datetime) === target.dateStr && ev.event_type === target.eventType;
+      });
+      if (alreadyExists) continue;
+
+      const id = uuidv4();
+      const insertRes = await query(
+        `INSERT INTO events (id, church_id, branch_id, title, description, event_type, start_datetime, location, created_by)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING *`,
+        [
+          id,
+          req.churchId,
+          req.branchId || null,
+          target.title,
+          `Weekly recurring ${target.eventType === 'sunday_service' ? 'Sunday' : 'Midweek'} service session.`,
+          target.eventType,
+          target.startDatetime,
+          target.location,
+          req.user?.id || null,
+        ]
+      );
+      if (insertRes?.rows?.[0]) {
+        created.push(insertRes.rows[0]);
+        existingRows.push({
+          ...insertRes.rows[0],
+          start_datetime: insertRes.rows[0].start_datetime || target.startDatetime,
+        });
+      }
+    }
+
+    return res.json({
+      success: true,
+      createdCount: created.length,
+      data: created,
+      message: created.length > 0
+        ? `${created.length} weekly service session(s) generated for this week.`
+        : 'All weekly services for this week are already up to date.',
+    });
+  } catch (err) {
+    logger.error('ensureWeeklyServices error', { error: err.message });
+    return res.status(500).json({ success: false, message: 'Failed to sync weekly services' });
+  }
+};
+
 module.exports = {
   getEvents,
   getEventById,
@@ -478,4 +630,5 @@ module.exports = {
   getEventAttendance,
   getEventStats,
   recordHeadcount,
+  ensureWeeklyServices,
 };

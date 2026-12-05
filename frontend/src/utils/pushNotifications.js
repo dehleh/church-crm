@@ -56,7 +56,7 @@ export function isStandalone() {
  * Register Service Worker at root (/sw.js)
  */
 export async function registerServiceWorker() {
-  if (!isPushSupported()) return null;
+  if (typeof window === 'undefined' || !('serviceWorker' in navigator)) return null;
 
   try {
     const registration = await navigator.serviceWorker.register('/sw.js', {
@@ -132,6 +132,74 @@ export async function unsubscribeUserFromPush() {
     return false;
   } catch (err) {
     console.warn('Error unsubscribing push:', err);
+    return false;
+  }
+}
+
+/**
+ * Play a gentle chime using Web Audio API for active foreground alerts (safe no-op if blocked).
+ */
+export function playNotificationChime() {
+  try {
+    if (typeof window === 'undefined') return;
+    const AudioCtx = window.AudioContext || window.webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const now = ctx.currentTime;
+
+    const osc1 = ctx.createOscillator();
+    const gain1 = ctx.createGain();
+    osc1.type = 'sine';
+    osc1.frequency.setValueAtTime(659.25, now); // E5
+    osc1.frequency.setValueAtTime(880, now + 0.11); // A5
+    gain1.gain.setValueAtTime(0.08, now);
+    gain1.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
+    osc1.connect(gain1);
+    gain1.connect(ctx.destination);
+    osc1.start(now);
+    osc1.stop(now + 0.36);
+  } catch {
+    // Ignore autoplay blocks cleanly
+  }
+}
+
+/**
+ * Display an active OS / mobile notification pop-up via Service Worker (or Notification API fallback).
+ */
+export async function showLocalSystemPopup({ title, body, url = '/', tag = 'churchos-live-alert' }) {
+  try {
+    if (typeof window === 'undefined' || typeof Notification === 'undefined') return false;
+    if (Notification.permission !== 'granted') return false;
+
+    const options = {
+      body: body || 'You have an active update from ChurchOS.',
+      icon: '/logo.png',
+      badge: '/favicon.png',
+      tag,
+      renotify: true,
+      requireInteraction: true,
+      vibrate: [250, 100, 250, 100, 300],
+      data: { url },
+    };
+
+    if ('serviceWorker' in navigator) {
+      const reg = await navigator.serviceWorker.getRegistration();
+      if (reg && typeof reg.showNotification === 'function') {
+        await reg.showNotification(title || 'ChurchOS Alert', options);
+        return true;
+      }
+    }
+
+    const notif = new Notification(title || 'ChurchOS Alert', options);
+    notif.onclick = () => {
+      window.focus();
+      if (url && window.location.pathname !== url) {
+        window.location.href = url;
+      }
+      notif.close();
+    };
+    return true;
+  } catch {
     return false;
   }
 }

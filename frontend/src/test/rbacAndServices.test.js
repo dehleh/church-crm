@@ -22,7 +22,7 @@ vi.mock('axios', () => {
 });
 
 import axios from 'axios';
-import { licenseAPI, notificationsAPI } from '../api/services';
+import { licenseAPI, notificationsAPI, eventsAPI } from '../api/services';
 import { API_BASE } from '../api/client';
 
 describe('RBAC alignment', () => {
@@ -60,6 +60,7 @@ describe('notificationsAPI endpoints', () => {
     expect(typeof notificationsAPI.list).toBe('function');
     expect(typeof notificationsAPI.markRead).toBe('function');
     expect(typeof notificationsAPI.markAllRead).toBe('function');
+    expect(typeof eventsAPI.ensureWeeklyServices).toBe('function');
   });
 });
 

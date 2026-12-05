@@ -4,6 +4,7 @@ const path = require('path');
 const fs = require('fs');
 const storageService = require('../services/storageService');
 const logger = require('../config/logger');
+const { notifyStaffRoles, FACILITY_ALERT_ROLES } = require('../services/staffAlertService');
 
 const PROFILE_FIELDS = [
   'phone', 'phone_alt', 'address', 'city', 'state', 'country',
@@ -1722,6 +1723,17 @@ const submitMyTestimony = async (req, res) => {
         photoUrl || null,
       ]
     );
+    notifyStaffRoles({
+      churchId: req.churchId,
+      branchId: m.branch_id || null,
+      type: 'testimony_submitted',
+      title: `New Testimony Awaiting Approval: ${title.trim()}`,
+      message: `${fullName} submitted a testimony for service review.`,
+      entityType: 'testimony',
+      entityId: rows[0]?.id,
+      actionUrl: '/testimonies',
+    }).catch(() => {});
+
     return res.status(201).json({
       success: true,
       data: rows[0],
@@ -1794,6 +1806,18 @@ const submitFacilityIncident = async (req, res) => {
         anon ? null : m.id,
       ]
     );
+    notifyStaffRoles({
+      churchId: req.churchId,
+      branchId: m.branch_id || null,
+      roles: FACILITY_ALERT_ROLES,
+      type: 'facility_incident_reported',
+      title: `🚨 Facility Issue Reported: ${title.trim()}`,
+      message: `${reporterName} reported a ${(severity || 'medium').toUpperCase()} severity issue at ${facilityLocation.trim()}.`,
+      entityType: 'facility_incident',
+      entityId: rows[0]?.id,
+      actionUrl: '/assets',
+    }).catch(() => {});
+
     return res.status(201).json({
       success: true,
       data: rows[0],

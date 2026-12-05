@@ -3,7 +3,7 @@ const fs = require('fs');
 const { query } = require('../config/database');
 const bcrypt = require('bcryptjs');
 const logger = require('../config/logger');
-const { sendEmail } = require('../services/emailService');
+const { sendEmail, verifyBrevoConnection, getEmailServiceStatus } = require('../services/emailService');
 const { sendSMS, sendWhatsApp } = require('../services/smsService');
 
 const getChurchSettings = async (req, res) => {
@@ -146,22 +146,42 @@ const getMessagingConfig = async (req, res) => {
     const messaging = rows[0]?.settings?.messaging || {};
     // Mask sensitive keys for the frontend
     const masked = {};
+    const platformBrevoConfigured = Boolean(process.env.BREVO_API_KEY || process.env.BRAVO_API_KEY);
+    const defaultProvider = platformBrevoConfigured ? 'brevo' : 'smtp';
     if (messaging.email) {
       masked.email = {
-        provider: messaging.email.provider || 'smtp',
+        provider: messaging.email.provider || defaultProvider,
         fromEmail: messaging.email.fromEmail || '',
         fromName: messaging.email.fromName || '',
+        replyTo: messaging.email.replyTo || '',
         smtpHost: messaging.email.smtpHost || '',
         smtpPort: messaging.email.smtpPort || '587',
         smtpSecure: messaging.email.smtpSecure ?? false,
         smtpUser: messaging.email.smtpUser || '',
         smtpPass: messaging.email.smtpPass ? '••••••••' : '',
+        brevoApiKey: messaging.email.brevoApiKey ? '••••••••' : '',
         sendgridApiKey: messaging.email.sendgridApiKey ? '••••••••' : '',
         resendApiKey: messaging.email.resendApiKey ? '••••••••' : '',
-        enabled: messaging.email.enabled ?? false,
+        enabled: messaging.email.enabled ?? platformBrevoConfigured,
+        platformBrevoConfigured,
       };
     } else {
-      masked.email = { provider: 'smtp', fromEmail: '', fromName: '', smtpHost: '', smtpPort: '587', smtpSecure: false, smtpUser: '', smtpPass: '', sendgridApiKey: '', resendApiKey: '', enabled: false };
+      masked.email = {
+        provider: defaultProvider,
+        fromEmail: '',
+        fromName: '',
+        replyTo: '',
+        smtpHost: '',
+        smtpPort: '587',
+        smtpSecure: false,
+        smtpUser: '',
+        smtpPass: '',
+        brevoApiKey: '',
+        sendgridApiKey: '',
+        resendApiKey: '',
+        enabled: platformBrevoConfigured,
+        platformBrevoConfigured,
+      };
     }
     if (messaging.sms) {
       masked.sms = {
@@ -233,14 +253,16 @@ const updateMessagingConfig = async (req, res) => {
     if (email) {
       const prev = currentMessaging.email || {};
       newMessaging.email = {
-        provider: email.provider || prev.provider || 'smtp',
+        provider: email.provider || prev.provider || 'brevo',
         fromEmail: email.fromEmail ?? prev.fromEmail,
         fromName: email.fromName ?? prev.fromName,
+        replyTo: email.replyTo ?? prev.replyTo,
         smtpHost: email.smtpHost ?? prev.smtpHost,
         smtpPort: email.smtpPort ?? prev.smtpPort,
         smtpSecure: email.smtpSecure !== undefined ? Boolean(email.smtpSecure) : (prev.smtpSecure ?? false),
         smtpUser: email.smtpUser ?? prev.smtpUser,
         smtpPass: (email.smtpPass && !email.smtpPass.includes('••')) ? email.smtpPass : prev.smtpPass,
+        brevoApiKey: (email.brevoApiKey && !email.brevoApiKey.includes('••')) ? email.brevoApiKey : prev.brevoApiKey,
         sendgridApiKey: (email.sendgridApiKey && !email.sendgridApiKey.includes('••')) ? email.sendgridApiKey : prev.sendgridApiKey,
         resendApiKey: (email.resendApiKey && !email.resendApiKey.includes('••')) ? email.resendApiKey : prev.resendApiKey,
         enabled: email.enabled ?? prev.enabled ?? false,
@@ -307,16 +329,22 @@ const testMessaging = async (req, res) => {
   try {
     const { rows } = await query('SELECT settings, name FROM churches WHERE id = $1', [req.churchId]);
     const churchFullSettings = rows[0]?.settings || {};
+    const storedEmail = churchFullSettings?.messaging?.email || {};
+    const incomingEmail = channel === 'email' && config ? {
+      ...config,
+      smtpPass: (config.smtpPass && !config.smtpPass.includes('••')) ? config.smtpPass : storedEmail.smtpPass,
+      brevoApiKey: (config.brevoApiKey && !config.brevoApiKey.includes('••')) ? config.brevoApiKey : storedEmail.brevoApiKey,
+      sendgridApiKey: (config.sendgridApiKey && !config.sendgridApiKey.includes('••')) ? config.sendgridApiKey : storedEmail.sendgridApiKey,
+      resendApiKey: (config.resendApiKey && !config.resendApiKey.includes('••')) ? config.resendApiKey : storedEmail.resendApiKey,
+    } : storedEmail;
+
     const churchSettings = {
       ...churchFullSettings,
       messaging: {
         ...(churchFullSettings?.messaging || {}),
-        ...(config ? { [channel]: { ...(churchFullSettings?.messaging?.[channel] || {}), ...config } } : {})
+        ...(config ? { [channel]: channel === 'email' ? incomingEmail : { ...(churchFullSettings?.messaging?.[channel] || {}), ...config } } : {})
       },
-      email: {
-        ...(churchFullSettings?.messaging?.email || {}),
-        ...(channel === 'email' && config ? config : {})
-      },
+      email: incomingEmail,
       sms: {
         ...(churchFullSettings?.messaging?.sms || {}),
         ...(channel === 'sms' && config ? config : {})
@@ -333,7 +361,15 @@ const testMessaging = async (req, res) => {
         to: recipient,
         subject: `Test Email from ${churchName}`,
         html: `<h2>Hello from ${churchName}!</h2><p>This is a test email sent from your ChurchOS messaging settings. If you received this, your email configuration is working correctly.</p><p><em>Sent at ${new Date().toLocaleString()}</em></p>`,
+        strictProvider: true,
+        tags: ['settings-test'],
       }, churchSettings);
+      if (result?.messageId === 'dry-run') {
+        return res.status(400).json({
+          success: false,
+          message: `Email provider "${incomingEmail.provider || 'brevo'}" is not configured yet (no API key or SMTP credentials found).`,
+        });
+      }
       return res.json({ success: true, message: `Test email sent successfully to ${recipient}`, data: result });
     }
 
@@ -364,7 +400,7 @@ const testMessaging = async (req, res) => {
     logger.error('testMessaging error', { channel, error: err.message });
     let friendlyMessage = err.message;
     if (channel === 'email' && (err.message?.includes('timeout') || err.code === 'ETIMEDOUT' || err.code === 'ECONNREFUSED')) {
-      friendlyMessage = `Connection timed out connecting to mail.tbclekki.org. Railway blocks all raw outbound socket ports (25, 465, 587) on standard tiers. Please switch Email Delivery Provider to "Resend API" (uses HTTPS port 443 which is never blocked) or use SendGrid API.`;
+      friendlyMessage = `Connection timed out connecting to your SMTP server. Cloud containers often block raw outbound socket ports (25, 465, 587). Switch Email Delivery Provider to "Brevo API" or "Resend API" (HTTPS Port 443).`;
     } else if (channel === 'email' && (err.message?.includes('Invalid login') || err.responseCode === 535 || err.message?.includes('BadCredentials'))) {
       friendlyMessage = `Mail authentication rejected: Your SMTP username or password was not accepted by the host.`;
     }
@@ -420,6 +456,29 @@ const uploadBrandingAsset = async (req, res) => {
   }
 };
 
+const getEmailStatus = async (req, res) => {
+  try {
+    const { rows } = await query('SELECT settings FROM churches WHERE id = $1', [req.churchId]);
+    const churchSettings = rows[0]?.settings || {};
+    const status = getEmailServiceStatus(churchSettings);
+    const churchKey = churchSettings?.messaging?.email?.brevoApiKey;
+    const brevoHealth = (status.effectiveProvider === 'brevo' || status.platformBrevoConfigured || status.churchBrevoConfigured)
+      ? await verifyBrevoConnection(churchKey)
+      : { connected: false, error: 'Brevo not configured' };
+
+    return res.json({
+      success: true,
+      data: {
+        ...status,
+        brevoHealth,
+      },
+    });
+  } catch (err) {
+    logger.error('getEmailStatus error', { error: err.message });
+    return res.status(500).json({ success: false, message: 'Failed to inspect email service status' });
+  }
+};
+
 module.exports = {
   getChurchSettings,
   updateChurchSettings,
@@ -429,5 +488,6 @@ module.exports = {
   getMessagingConfig,
   updateMessagingConfig,
   testMessaging,
+  getEmailStatus,
   uploadBrandingAsset,
 };

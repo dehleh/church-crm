@@ -7,6 +7,7 @@ const { handleValidationErrors } = require('../middleware/errorHandler');
 
 router.use(authenticate);
 router.get('/stats', authorize('admin', 'pastor', 'director', 'hod', 'finance'), c.getEventStats);
+router.post('/weekly/ensure', authorize('admin', 'pastor', 'director', 'hod'), c.ensureWeeklyServices);
 router.get('/', authorize('admin', 'pastor', 'director', 'hod', 'finance'), c.getEvents);
 router.post('/', authorize('admin', 'pastor', 'director', 'hod'), [
   body('title').notEmpty().trim().escape(),

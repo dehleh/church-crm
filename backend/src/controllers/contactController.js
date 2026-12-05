@@ -1,37 +1,29 @@
 const { query } = require('../config/database');
 const logger = require('../config/logger');
-
-let mailer = null;
-function getMailer() {
-  if (mailer) return mailer;
-  if (!process.env.SMTP_HOST) return null;
-  try {
-    const nodemailer = require('nodemailer');
-    mailer = nodemailer.createTransport({
-      host: process.env.SMTP_HOST,
-      port: Number(process.env.SMTP_PORT || 587),
-      secure: process.env.SMTP_SECURE === 'true',
-      auth: process.env.SMTP_USER ? { user: process.env.SMTP_USER, pass: process.env.SMTP_PASS } : undefined,
-    });
-    return mailer;
-  } catch (e) {
-    logger.warn('nodemailer not installed; contact emails disabled');
-    return null;
-  }
-}
+const { sendEmail } = require('../services/emailService');
 
 async function notify(submission) {
   const to = process.env.CONTACT_NOTIFY_EMAIL;
   if (!to) return;
-  const m = getMailer();
-  if (!m) return;
   try {
-    await m.sendMail({
-      from: process.env.SMTP_FROM || `ChurchOS <no-reply@themobilemissionary.org>`,
+    const safeHtml = `
+      <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e5e7eb; border-radius: 10px;">
+        <h2 style="margin-top: 0; color: #4338ca;">New ChurchOS Lead</h2>
+        <p><strong>Name:</strong> ${submission.name}</p>
+        <p><strong>Email:</strong> ${submission.email}</p>
+        <p><strong>Church:</strong> ${submission.church || '-'}</p>
+        <p><strong>Message:</strong></p>
+        <blockquote style="background: #f8fafc; border-left: 3px solid #4338ca; padding: 10px 14px; margin: 10px 0;">${submission.message}</blockquote>
+        <p style="font-size: 12px; color: #6b7280;">Submitted: ${submission.created_at}</p>
+      </div>
+    `;
+    await sendEmail({
       to,
       subject: `New ChurchOS lead: ${submission.name}${submission.church ? ' — ' + submission.church : ''}`,
+      html: safeHtml,
       text: `Name: ${submission.name}\nEmail: ${submission.email}\nChurch: ${submission.church || '-'}\n\nMessage:\n${submission.message}\n\nSubmitted: ${submission.created_at}`,
       replyTo: submission.email,
+      tags: ['lead-contact'],
     });
   } catch (e) {
     logger.error('Failed to send contact notification', { error: e.message });
