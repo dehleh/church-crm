@@ -137,14 +137,14 @@ export default function SubscriptionBillingView({ isExpiredScreen = false, onPay
     {
       key: 'starter',
       name: 'Starter Plan',
-      price: '₦250,000',
+      price: '₦400,000',
       period: '/ year',
       tagline: 'Best for single-campus churches — billed annually',
       discountNote: 'Includes 2 months free',
       multiBranch: false,
       features: [
         'Single branch / campus',
-        'Unlimited member directory',
+        'Up to 250 members',
         'Event scheduling & QR attendance check-in',
         'First-timer conversion pipeline',
         'Income & expense tracking (Tithes/Offerings)',
@@ -156,13 +156,14 @@ export default function SubscriptionBillingView({ isExpiredScreen = false, onPay
     {
       key: 'growth',
       name: 'Growth Plan',
-      price: '₦600,000',
+      price: '₦800,000',
       period: '/ year',
       tagline: 'Designed for growing multi-branch church networks — billed annually',
       discountNote: 'Includes 2 months free',
       multiBranch: true,
       features: [
         'Up to 3 branch campuses',
+        'Up to 500 members',
         'Branch-scoped pastors with role permissions',
         'Everything in Starter Plan',
         'Multi-campus consolidated dashboard',

@@ -53,18 +53,21 @@ describe('Subscription & Plan Management Unit Tests', () => {
   describe('Plans Catalogue', () => {
     it('should have valid starter, growth, and enterprise plan definitions', () => {
       expect(PLANS.starter).toBeDefined();
-      expect(PLANS.starter.priceNgn).toBe(250000);
+      expect(PLANS.starter.priceNgn).toBe(400000);
       expect(PLANS.starter.billingInterval).toBe('annual');
       expect(PLANS.starter.branchLimit).toBe(1);
+      expect(PLANS.starter.memberLimit).toBe(250);
       expect(PLANS.starter.multiBranch).toBe(false);
 
       expect(PLANS.growth).toBeDefined();
-      expect(PLANS.growth.priceNgn).toBe(600000);
+      expect(PLANS.growth.priceNgn).toBe(800000);
       expect(PLANS.growth.billingInterval).toBe('annual');
       expect(PLANS.growth.branchLimit).toBe(3);
+      expect(PLANS.growth.memberLimit).toBe(500);
       expect(PLANS.growth.multiBranch).toBe(true);
 
       expect(PLANS.enterprise).toBeDefined();
+      expect(PLANS.enterprise.memberLimit).toBeNull();
       expect(getPlan('starter').name).toBe('Starter');
       expect(getPlan('growth').name).toBe('Growth');
       expect(getPlan('nonexistent')).toBeNull();
@@ -146,7 +149,7 @@ describe('Subscription & Plan Management Unit Tests', () => {
       const payload = res.json.mock.calls[0][0];
       expect(payload.success).toBe(true);
       expect(payload.data.plan).toBe('starter');
-      expect(payload.data.amountNgn).toBe(250000);
+      expect(payload.data.amountNgn).toBe(400000);
       expect(payload.data.billingCycle).toBe('annual');
       expect(payload.data.reference).toMatch(/^sub_/);
       expect(payload.data.authorizationUrl).toBeDefined();
@@ -161,7 +164,7 @@ describe('Subscription & Plan Management Unit Tests', () => {
       const payload = res.json.mock.calls[0][0];
       expect(payload.success).toBe(true);
       expect(payload.data.plan).toBe('growth');
-      expect(payload.data.amountNgn).toBe(600000);
+      expect(payload.data.amountNgn).toBe(800000);
       expect(payload.data.billingCycle).toBe('annual');
     });
   });
@@ -177,7 +180,7 @@ describe('Subscription & Plan Management Unit Tests', () => {
             reference: 'sub_test_123',
             church_id: 'church-123',
             plan: 'growth',
-            amount_kobo: 60000000,
+            amount_kobo: 80000000,
             status: 'pending',
             raw_payload: JSON.stringify({ billingCycle: 'annual' }),
           }],
@@ -201,6 +204,7 @@ describe('Subscription & Plan Management Unit Tests', () => {
             subscription_status: 'active',
             multi_branch_enabled: true,
             branch_limit: 3,
+            member_limit: 500,
             subscription_expires_at: new Date(Date.now() + 370 * 24 * 60 * 60 * 1000).toISOString(),
           }],
         })
@@ -218,6 +222,12 @@ describe('Subscription & Plan Management Unit Tests', () => {
       expect(payload.data.subscription_plan).toBe('growth');
       expect(payload.data.multi_branch_enabled).toBe(true);
       expect(payload.data.branch_limit).toBe(3);
+      expect(payload.data.member_limit).toBe(500);
+
+      // Verify SQL params include memberLimit = 500
+      const updateChurchCall = client.query.mock.calls[4];
+      expect(updateChurchCall[0]).toContain('member_limit');
+      expect(updateChurchCall[1]).toContain(500);
     });
   });
 });

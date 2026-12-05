@@ -1,5 +1,5 @@
 import { Outlet, NavLink, useNavigate } from 'react-router-dom';
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, useCallback } from 'react';
 import {
   LayoutDashboard, Users, UserPlus, CalendarDays, DollarSign,
   Building2, GitBranch, Film, HeartHandshake, LogOut,
@@ -13,6 +13,7 @@ import { useAuth } from '../../context/AuthContext';
 import { hasRole, getRoleTitle } from '../../utils/rbac';
 import GlobalSearch from '../ui/GlobalSearch';
 import { getAssetUrl } from '../../api/client';
+import { notificationsAPI } from '../../api/services';
 import { applyChurchTheme } from '../../utils/theme';
 import clsx from 'clsx';
 
@@ -59,10 +60,10 @@ const NAV = [
   },
   {
     group: 'Admin', items: [
-      { to: '/branches', icon: GitBranch, label: 'Branches', allowedRoles: ['admin', 'pastor'] },
-      { to: '/users', icon: ShieldCheck, label: 'Users', allowedRoles: ['admin', 'pastor'] },
+      { to: '/branches', icon: GitBranch, label: 'Branches', allowedRoles: ['admin', 'global_pastor'] },
+      { to: '/users', icon: ShieldCheck, label: 'Users', allowedRoles: ['admin', 'global_pastor'] },
       { to: '/reports', icon: BarChart2, label: 'Reports', allowedRoles: ['admin', 'pastor', 'director', 'finance'] },
-      { to: '/settings', icon: Settings, label: 'Settings', allowedRoles: ['admin', 'pastor'] },
+      { to: '/settings', icon: Settings, label: 'Settings', allowedRoles: ['admin', 'global_pastor'] },
     ]
   },
 ];
@@ -78,8 +79,55 @@ export default function Layout() {
   const [mobileOpen, setMobileOpen] = useState(false);
   const [showNotifications, setShowNotifications] = useState(false);
   const [showProfileMenu, setShowProfileMenu] = useState(false);
+  const [notifications, setNotifications] = useState([]);
+  const [unreadCount, setUnreadCount] = useState(0);
+  const [notifLoading, setNotifLoading] = useState(false);
   const notifRef = useRef(null);
   const profileRef = useRef(null);
+
+  const loadNotifications = useCallback(async () => {
+    if (!user) return;
+    try {
+      setNotifLoading(true);
+      const { data } = await notificationsAPI.list({ limit: 15 });
+      setNotifications(data.data || []);
+      setUnreadCount(Number(data.unreadCount || 0));
+    } catch {
+      // Ignore transient poll errors
+    } finally {
+      setNotifLoading(false);
+    }
+  }, [user]);
+
+  useEffect(() => {
+    loadNotifications();
+    const timer = setInterval(loadNotifications, 60000);
+    return () => clearInterval(timer);
+  }, [loadNotifications]);
+
+  const handleNotificationClick = async (n) => {
+    if (!n.is_read) {
+      try {
+        await notificationsAPI.markRead(n.id);
+        setNotifications((prev) => prev.map((item) => (item.id === n.id ? { ...item, is_read: true } : item)));
+        setUnreadCount((c) => Math.max(0, c - 1));
+      } catch {
+        // Proceed with navigation even if read marker fails
+      }
+    }
+    setShowNotifications(false);
+    if (n.action_url) navigate(n.action_url);
+  };
+
+  const handleMarkAllRead = async () => {
+    try {
+      await notificationsAPI.markAllRead();
+      setNotifications((prev) => prev.map((item) => ({ ...item, is_read: true })));
+      setUnreadCount(0);
+    } catch {
+      // Ignore
+    }
+  };
 
   // Apply church's custom brand colors & theme dynamically across the app
   useEffect(() => {
@@ -301,20 +349,61 @@ export default function Layout() {
           )}
           <div className="relative" ref={notifRef}>
             <button
-              onClick={() => { setShowNotifications(v => !v); setShowProfileMenu(false); }}
+              onClick={() => {
+                const next = !showNotifications;
+                setShowNotifications(next);
+                setShowProfileMenu(false);
+                if (next) loadNotifications();
+              }}
+              aria-label="Notifications"
               className="relative p-2 rounded-lg hover:bg-gray-100 text-gray-500 transition-colors"
             >
               <Bell size={18} />
-              <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-red-500 rounded-full"></span>
+              {unreadCount > 0 && (
+                <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 bg-red-500 text-white text-[10px] font-bold rounded-full flex items-center justify-center">
+                  {unreadCount > 9 ? '9+' : unreadCount}
+                </span>
+              )}
             </button>
             {showNotifications && (
               <div className="absolute right-0 top-full mt-2 w-80 bg-white rounded-xl shadow-lg border border-gray-100 z-50 overflow-hidden">
                 <div className="px-4 py-3 border-b border-gray-100 flex items-center justify-between">
-                  <span className="font-semibold text-sm text-gray-900">Notifications</span>
-                  <span className="text-xs text-brand-600 cursor-pointer hover:underline">Mark all read</span>
+                  <span className="font-semibold text-sm text-gray-900">
+                    Notifications {unreadCount > 0 && <span className="text-xs text-brand-600">({unreadCount})</span>}
+                  </span>
+                  {unreadCount > 0 && (
+                    <button onClick={handleMarkAllRead} className="text-xs text-brand-600 hover:underline">
+                      Mark all read
+                    </button>
+                  )}
                 </div>
-                <div className="max-h-72 overflow-y-auto">
-                  <div className="px-4 py-8 text-center text-sm text-gray-400">No new notifications</div>
+                <div className="max-h-80 overflow-y-auto divide-y divide-gray-50">
+                  {notifLoading && notifications.length === 0 ? (
+                    <div className="px-4 py-8 text-center text-sm text-gray-400">Loading...</div>
+                  ) : notifications.length === 0 ? (
+                    <div className="px-4 py-8 text-center text-sm text-gray-400">No new notifications</div>
+                  ) : (
+                    notifications.map((n) => (
+                      <button
+                        key={n.id}
+                        type="button"
+                        onClick={() => handleNotificationClick(n)}
+                        className={clsx(
+                          'w-full text-left px-4 py-3 hover:bg-gray-50 transition-colors flex items-start gap-2.5',
+                          !n.is_read && 'bg-brand-50/40'
+                        )}
+                      >
+                        <span className={clsx('mt-1.5 w-2 h-2 rounded-full flex-shrink-0', n.is_read ? 'bg-gray-200' : 'bg-brand-600')} />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs font-semibold text-gray-900 truncate">{n.title}</p>
+                          <p className="text-xs text-gray-600 mt-0.5 line-clamp-2">{n.message}</p>
+                          <p className="text-[10px] text-gray-400 mt-1">
+                            {n.created_at ? new Date(n.created_at).toLocaleString() : ''}
+                          </p>
+                        </div>
+                      </button>
+                    ))
+                  )}
                 </div>
                 <div className="px-4 py-2.5 border-t border-gray-100 text-center">
                   <button onClick={() => { setShowNotifications(false); navigate('/communications'); }} className="text-xs text-brand-600 hover:underline">View all communications</button>

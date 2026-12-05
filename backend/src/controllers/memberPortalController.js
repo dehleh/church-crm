@@ -1666,6 +1666,172 @@ const toggleChecklistItemMember = async (req, res) => {
   }
 };
 
+// GET /api/me/testimonies
+const listMyTestimonies = async (req, res) => {
+  try {
+    const { rows } = await query(
+      `SELECT id, title, content, category, testimony_date, photo_url, status,
+              is_anonymous, scheduled_service_date, created_at,
+              CASE WHEN is_anonymous THEN 'Anonymous Member' ELSE submitter_name END AS submitter_name,
+              (member_id = $2) AS is_mine
+       FROM testimonies
+       WHERE church_id = $1
+         AND (member_id = $2 OR status IN ('approved_for_service', 'approved_online', 'shared_in_service'))
+       ORDER BY created_at DESC
+       LIMIT 60`,
+      [req.churchId, req.member.id]
+    );
+    return res.json({ success: true, data: rows });
+  } catch (err) {
+    logger.error('listMyTestimonies error', { error: err.message });
+    return res.status(500).json({ success: false, message: 'Server error loading testimonies' });
+  }
+};
+
+// POST /api/me/testimonies
+const submitMyTestimony = async (req, res) => {
+  const { title, content, category = 'breakthrough', isAnonymous = false, testimonyDate, photoUrl } = req.body;
+  if (!title || !title.trim() || !content || !content.trim()) {
+    return res.status(400).json({ success: false, message: 'Title and testimony content are required' });
+  }
+
+  const m = req.member;
+  const fullName = isAnonymous ? 'Anonymous Member' : `${m.first_name} ${m.last_name}`.trim();
+
+  try {
+    const { rows } = await query(
+      `INSERT INTO testimonies (
+        id, church_id, branch_id, member_id, submitter_name, submitter_phone,
+        submitter_email, is_anonymous, title, content, category,
+        testimony_date, photo_url, status
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'pending_review')
+      RETURNING *`,
+      [
+        uuidv4(),
+        req.churchId,
+        m.branch_id || null,
+        m.id,
+        fullName,
+        isAnonymous ? null : (m.phone || null),
+        isAnonymous ? null : (m.email || null),
+        Boolean(isAnonymous),
+        title.trim(),
+        content.trim(),
+        category || 'breakthrough',
+        testimonyDate || new Date().toISOString().split('T')[0],
+        photoUrl || null,
+      ]
+    );
+    return res.status(201).json({
+      success: true,
+      data: rows[0],
+      message: 'Praise report submitted! It is awaiting pastoral review for sharing.',
+    });
+  } catch (err) {
+    logger.error('submitMyTestimony error', { error: err.message });
+    return res.status(500).json({ success: false, message: 'Server error submitting testimony' });
+  }
+};
+
+// GET /api/me/facility-incidents
+const listMyFacilityIncidents = async (req, res) => {
+  try {
+    const { rows } = await query(
+      `SELECT id, facility_location, issue_type, severity, title, description,
+              photo_url, status, action_taken, resolved_at, created_at
+       FROM facility_incidents
+       WHERE church_id = $1 AND reporter_member_id = $2
+       ORDER BY created_at DESC
+       LIMIT 40`,
+      [req.churchId, req.member.id]
+    );
+    return res.json({ success: true, data: rows });
+  } catch (err) {
+    logger.error('listMyFacilityIncidents error', { error: err.message });
+    return res.status(500).json({ success: false, message: 'Server error loading incident reports' });
+  }
+};
+
+// POST /api/me/facility-incidents
+const submitFacilityIncident = async (req, res) => {
+  const {
+    facilityLocation, issueType = 'damage', severity = 'medium',
+    title, description, photoUrl, isAnonymous = false
+  } = req.body;
+
+  if (!facilityLocation || !facilityLocation.trim() || !title || !title.trim() || !description || !description.trim()) {
+    return res.status(400).json({
+      success: false,
+      message: 'Facility location, title, and description are required',
+    });
+  }
+
+  const m = req.member;
+  const anon = Boolean(isAnonymous);
+  const reporterName = anon ? 'Anonymous Church Member' : `${m.first_name} ${m.last_name}`.trim();
+
+  try {
+    const { rows } = await query(
+      `INSERT INTO facility_incidents (
+        id, church_id, branch_id, facility_location, issue_type, severity,
+        title, description, photo_url, is_anonymous,
+        reporter_name, reporter_phone, reporter_member_id, status
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,'reported')
+      RETURNING *`,
+      [
+        uuidv4(),
+        req.churchId,
+        m.branch_id || null,
+        facilityLocation.trim(),
+        issueType || 'damage',
+        severity || 'medium',
+        title.trim(),
+        description.trim(),
+        photoUrl || null,
+        anon,
+        reporterName,
+        anon ? null : (m.phone || null),
+        anon ? null : m.id,
+      ]
+    );
+    return res.status(201).json({
+      success: true,
+      data: rows[0],
+      message: 'Facility issue reported! Our facilities & operations team has been alerted.',
+    });
+  } catch (err) {
+    logger.error('submitFacilityIncident error', { error: err.message });
+    return res.status(500).json({ success: false, message: 'Server error reporting facility issue' });
+  }
+};
+
+// POST /api/me/upload-photo (multipart "photo")
+const uploadPortalPhoto = async (req, res) => {
+  if (!req.file) return res.status(400).json({ success: false, message: 'No image file uploaded' });
+  try {
+    let url;
+    if (storageService.isS3Configured) {
+      const fileBuffer = req.file.buffer || fs.readFileSync(req.file.path);
+      const uploaded = await storageService.uploadFile({
+        buffer: fileBuffer,
+        filename: req.file.originalname || req.file.filename,
+        mimetype: req.file.mimetype,
+        folder: 'media',
+      });
+      url = uploaded.url;
+      if (req.file.path && fs.existsSync(req.file.path)) {
+        fs.unlinkSync(req.file.path);
+      }
+    } else {
+      url = `/uploads/media/${req.file.filename}`;
+    }
+    return res.json({ success: true, url, data: { url } });
+  } catch (err) {
+    logger.error('uploadPortalPhoto error', { error: err.message });
+    return res.status(500).json({ success: false, message: 'Failed to upload photo' });
+  }
+};
+
 module.exports = {
   getProfile,
   updateProfile,
@@ -1709,6 +1875,11 @@ module.exports = {
   sendTestPush,
   getActiveDepartmentChecklist,
   toggleChecklistItemMember,
+  listMyTestimonies,
+  submitMyTestimony,
+  listMyFacilityIncidents,
+  submitFacilityIncident,
+  uploadPortalPhoto,
 };
 
 

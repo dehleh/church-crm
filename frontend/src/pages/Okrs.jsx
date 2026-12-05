@@ -150,11 +150,13 @@ export default function Okrs() {
   }, [loadData]);
 
   useEffect(() => {
-    usersAPI.list({ limit: 100 }).then(res => {
-      const allUsers = res.data?.data || [];
-      const eligible = allUsers.filter(u => ['director', 'hod', 'pastor', 'head_pastor', 'senior_pastor'].includes(u.role));
-      setStaffUsers(eligible);
-    }).catch(() => {});
+    if (isSeniorLeader) {
+      usersAPI.list({ limit: 100 }).then(res => {
+        const allUsers = res.data?.data || [];
+        const eligible = allUsers.filter(u => ['director', 'hod', 'pastor', 'head_pastor', 'senior_pastor'].includes(u.role));
+        setStaffUsers(eligible);
+      }).catch(() => {});
+    }
 
     departmentsAPI.list().then(res => {
       setDepartments(res.data?.data || []);
@@ -163,7 +165,7 @@ export default function Okrs() {
     discipleshipAPI.listCourses({ limit: 100 }).then(res => {
       setDiscipleshipCourses(res.data?.data || []);
     }).catch(() => {});
-  }, []);
+  }, [isSeniorLeader]);
 
   const handleKeyResultChange = (index, field, val) => {
     const list = [...form.keyResults];

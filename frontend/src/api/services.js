@@ -316,7 +316,7 @@ export const platformAPI = {
 };
 
 export const licenseAPI = {
-  submitRequest: (data) => axios.post('/api/license/request', data),
+  submitRequest: (data) => axios.post(`${API_BASE}/license/request`, data),
 };
 
 export const jobsAPI = {
@@ -465,6 +465,12 @@ export const pastoralAppointmentsAPI = {
   updateStatus: (id, data) => api.patch(`/pastoral-appointments/${id}/status`, data),
   resend: (id, data) => api.post(`/pastoral-appointments/${id}/resend`, data),
   delete: (id) => api.delete(`/pastoral-appointments/${id}`),
+};
+
+export const notificationsAPI = {
+  list: (params) => api.get('/notifications', { params }),
+  markRead: (id) => api.patch(`/notifications/${id}/read`),
+  markAllRead: () => api.post('/notifications/read-all'),
 };
 
 

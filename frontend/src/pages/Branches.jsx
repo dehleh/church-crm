@@ -166,7 +166,7 @@ export default function Branches() {
           </div>
           <h3 className="font-display font-bold text-gray-900 text-lg">Unlock Multi-Branch Network</h3>
           <p className="text-sm text-gray-600 mt-2 max-w-sm mx-auto">
-            Your church is currently on the Single-Branch setup. Upgrading to the <strong>Growth Plan</strong> (₦600,000 / year — billed annually) unlocks up to 3 physical campuses, campus pastor delegation, and cross-site attendance.
+            Your church is currently on the Single-Branch setup. Upgrading to the <strong>Growth Plan</strong> (₦800,000 / year — billed annually) unlocks up to 3 physical campuses, campus pastor delegation, and cross-site attendance.
           </p>
           <div className="mt-4 p-3.5 bg-gray-50 rounded-xl text-xs text-gray-600 border border-gray-100 text-left space-y-2">
             <div className="flex items-center gap-2 font-medium">✓ Up to 3 independent branch locations</div>

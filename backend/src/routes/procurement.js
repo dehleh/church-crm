@@ -12,7 +12,7 @@ router.get('/stats', authorize('admin', 'pastor', 'director', 'finance', 'hod'),
 
 // ── Requisitions ──
 router.get('/requisitions', authorize('admin', 'pastor', 'director', 'finance', 'hod'), c.getRequisitions);
-router.post('/requisitions', authorize('admin', 'pastor', 'director', 'hod'), [
+router.post('/requisitions', authorize('admin', 'pastor', 'director', 'finance', 'hod'), [
   body('title').notEmpty().withMessage('Title is required'),
   body('requisitionMonth').notEmpty().withMessage('Month is required'),
 ], handleValidationErrors, c.createRequisition);
@@ -20,7 +20,7 @@ router.patch('/requisitions/:id', authorize('admin', 'pastor', 'director', 'fina
   param('id').isUUID(),
   body('status').optional().isIn(['draft', 'submitted', 'approved', 'disputed', 'correction', 'rejected']),
 ], handleValidationErrors, c.updateRequisition);
-router.post('/requisitions/:id/disburse', authorize('admin', 'pastor', 'director', 'finance'), [
+router.post('/requisitions/:id/disburse', authorize('admin', 'pastor', 'finance'), [
   param('id').isUUID(),
 ], handleValidationErrors, c.disburseRequisition);
 
@@ -41,7 +41,7 @@ router.patch('/purchase-requests/:id', authorize('admin', 'pastor', 'director', 
 
 // CSV Import
 const csv = require('../controllers/csvImportController');
-router.post('/requisitions/import', authorize('admin', 'finance'), csv.importRequisitions);
-router.post('/purchase-requests/import', authorize('admin', 'finance'), csv.importPurchaseRequests);
+router.post('/requisitions/import', authorize('admin', 'pastor', 'finance'), csv.importRequisitions);
+router.post('/purchase-requests/import', authorize('admin', 'pastor', 'finance'), csv.importPurchaseRequests);
 
 module.exports = router;

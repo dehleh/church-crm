@@ -525,13 +525,7 @@ const getBudgetPerformanceReport = async (req, res) => {
         variance,
         overallUtilization,
         budgets,
-        departmentUtilization: departmentUtilization.length > 0 ? departmentUtilization : [
-          { name: 'Media & Production', approved: 2500000, spent: 2100000, rate: 84 },
-          { name: 'Music Ministry', approved: 1500000, spent: 980000, rate: 65.3 },
-          { name: 'Facilities & Logistics', approved: 3000000, spent: 2750000, rate: 91.6 },
-          { name: 'Evangelism & Outreach', approved: 1200000, spent: 850000, rate: 70.8 },
-          { name: 'Welfare & Care', approved: 1800000, spent: 1450000, rate: 80.5 }
-        ]
+        departmentUtilization
       }
     });
   } catch (err) {

@@ -10,7 +10,7 @@
  * 6. Member (`member`): Member portal: profile, birthdays, announcements, media, devotionals, discipleship, giving.
  */
 
-export const ADMIN_ROLES = ['senior_pastor', 'head_pastor', 'admin', 'church_admin', 'pastor', 'branch_pastor'];
+export const ADMIN_ROLES = ['senior_pastor', 'head_pastor', 'admin', 'church_admin'];
 
 export const ROLE_DETAILS = {
   senior_pastor: {
@@ -50,15 +50,21 @@ export const ROLE_DETAILS = {
     level: 3,
   },
   finance: {
-    title: 'Church Finance Team',
+    title: 'Financial Team',
     badge: 'bg-emerald-100 text-emerald-800 border border-emerald-200',
-    description: 'Complete finance access: budgets, transactions, bank accounts, procurement',
+    description: 'Exclusive Financial Team access: ledger, giving, accounts, budgets, PO/requisition alerts',
+    level: 4,
+  },
+  financial_team: {
+    title: 'Financial Team',
+    badge: 'bg-emerald-100 text-emerald-800 border border-emerald-200',
+    description: 'Exclusive Financial Team access: ledger, giving, accounts, budgets, PO/requisition alerts',
     level: 4,
   },
   accountant: {
-    title: 'Accountant',
+    title: 'Financial Team (Accountant)',
     badge: 'bg-emerald-100 text-emerald-800 border border-emerald-200',
-    description: 'Finance team: budgets, accounts, income & expenditure ledger',
+    description: 'Financial Team: budgets, accounts, income & expenditure ledger, procurement alerts',
     level: 4,
   },
   hod: {
@@ -106,8 +112,10 @@ export function hasRole(user, allowedRoles) {
   return roles.some((r) => {
     if (r === userRole) return true;
     if (r === 'admin' && ADMIN_ROLES.includes(userRole)) return true;
-    if (r === 'finance' && (userRole === 'finance' || userRole === 'accountant')) return true;
+    if (r === 'finance' && ['finance', 'financial_team', 'accountant'].includes(userRole)) return true;
     if (r === 'pastor' && (userRole === 'pastor' || userRole === 'branch_pastor')) return true;
+    if (r === 'global_pastor' && userRole === 'pastor') return true;
+    if (r === 'hod' && userRole === 'branch_admin') return true;
     return false;
   });
 }

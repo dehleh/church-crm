@@ -4,10 +4,22 @@ require('dotenv').config();
 
 // Support Railway's DATABASE_URL or individual env vars
 const isProduction = process.env.NODE_ENV === 'production';
+const dbSslCa = process.env.DB_CA_CERT || process.env.DATABASE_CA_CERT;
+const sslRejectUnauthorized = process.env.DB_SSL_REJECT_UNAUTHORIZED === 'true' || Boolean(dbSslCa);
+
+if (isProduction && process.env.DATABASE_URL && process.env.DB_SSL !== 'false' && !sslRejectUnauthorized) {
+  logger.warn('PostgreSQL SSL certificate verification is disabled (DB_SSL_REJECT_UNAUTHORIZED != true and no DB_CA_CERT configured).');
+}
+
 const poolConfig = process.env.DATABASE_URL
   ? {
       connectionString: process.env.DATABASE_URL,
-      ssl: process.env.DB_SSL === 'false' ? false : { rejectUnauthorized: process.env.DB_SSL_REJECT_UNAUTHORIZED === 'true' },
+      ssl: process.env.DB_SSL === 'false'
+        ? false
+        : {
+            rejectUnauthorized: sslRejectUnauthorized,
+            ...(dbSslCa ? { ca: dbSslCa } : {}),
+          },
     }
   : {
       host: process.env.DB_HOST || 'localhost',

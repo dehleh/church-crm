@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { ShieldCheck, Plus, Edit2, KeyRound, Loader2, UserCheck, UserX, Trash2, AlertTriangle, Building2 } from 'lucide-react';
+import { ShieldCheck, Plus, Edit2, KeyRound, Loader2, UserCheck, UserX, Trash2, AlertTriangle, Building2, Wallet, Bell } from 'lucide-react';
 import { usersAPI, branchesAPI, departmentsAPI } from '../api/services';
 import Modal from '../components/ui/Modal';
 import toast from 'react-hot-toast';
@@ -19,6 +19,10 @@ const ASSIGNABLE_ROLES = [
   'member',
 ];
 
+const FINANCIAL_TEAM_ROLES = new Set(['finance', 'financial_team', 'accountant']);
+const PASTORATE_ROLES = new Set(['senior_pastor', 'head_pastor', 'pastor', 'branch_pastor']);
+const LEADERSHIP_UNIT_ROLES = new Set(['director', 'hod']);
+
 export default function UserManagement() {
   const { user: me } = useAuth();
   const [users, setUsers] = useState([]);
@@ -32,6 +36,7 @@ export default function UserManagement() {
   const [tempPw, setTempPw] = useState('');
   const [deleteTarget, setDeleteTarget] = useState(null);
   const [deleting, setDeleting] = useState(false);
+  const [roleFilter, setRoleFilter] = useState('all');
 
   const fetch = async () => {
     setLoading(true);
@@ -126,6 +131,15 @@ export default function UserManagement() {
 
   const getInitials = (fn, ln) => `${fn?.[0]||''}${ln?.[0]||''}`.toUpperCase();
 
+  const financialTeamMembers = users.filter((u) => FINANCIAL_TEAM_ROLES.has(u.role) && u.is_active);
+  const pastorateMembers = users.filter((u) => PASTORATE_ROLES.has(u.role) && u.is_active);
+  const filteredUsers = users.filter((u) => {
+    if (roleFilter === 'financial_team') return FINANCIAL_TEAM_ROLES.has(u.role);
+    if (roleFilter === 'pastorate') return PASTORATE_ROLES.has(u.role);
+    if (roleFilter === 'directors_hods') return LEADERSHIP_UNIT_ROLES.has(u.role);
+    return true;
+  });
+
   return (
     <div className="p-6 max-w-6xl mx-auto">
       <div className="flex items-start justify-between mb-6">
@@ -150,6 +164,90 @@ export default function UserManagement() {
         ))}
       </div>
 
+      {/* Financial Team & Pastorate Roster */}
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+        <div className="card border-emerald-200 bg-emerald-50/40">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-lg bg-emerald-100 text-emerald-700 flex items-center justify-center flex-shrink-0">
+                <Wallet size={18} />
+              </div>
+              <div>
+                <h2 className="text-sm font-semibold text-gray-900">Financial Team ({financialTeamMembers.length})</h2>
+                <p className="text-xs text-gray-500">Exclusive Finance & Disbursement access + Budget/Requisition/PO alerts</p>
+              </div>
+            </div>
+            <button
+              onClick={() => { setForm({ role: 'finance' }); setModal('invite'); }}
+              className="text-xs font-medium text-emerald-700 hover:underline whitespace-nowrap"
+            >
+              + Add Member
+            </button>
+          </div>
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {financialTeamMembers.length === 0 ? (
+              <span className="text-xs text-amber-700 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-full">
+                No active Financial Team member assigned yet
+              </span>
+            ) : (
+              financialTeamMembers.map((u) => (
+                <span key={u.id} className="inline-flex items-center gap-1 text-xs font-medium bg-white border border-emerald-200 text-emerald-800 px-2.5 py-1 rounded-full">
+                  {u.first_name} {u.last_name}
+                </span>
+              ))
+            )}
+          </div>
+        </div>
+
+        <div className="card border-purple-200 bg-purple-50/40">
+          <div className="flex items-start justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <div className="w-9 h-9 rounded-lg bg-purple-100 text-purple-700 flex items-center justify-center flex-shrink-0">
+                <Bell size={18} />
+              </div>
+              <div>
+                <h2 className="text-sm font-semibold text-gray-900">Pastorate Oversight ({pastorateMembers.length})</h2>
+                <p className="text-xs text-gray-500">Shared Finance visibility & notified when teams raise budgets, requisitions or POs</p>
+              </div>
+            </div>
+          </div>
+          <div className="mt-3 flex flex-wrap gap-1.5">
+            {pastorateMembers.length === 0 ? (
+              <span className="text-xs text-gray-400">No active Pastorate accounts</span>
+            ) : (
+              pastorateMembers.map((u) => (
+                <span key={u.id} className="inline-flex items-center gap-1 text-xs font-medium bg-white border border-purple-200 text-purple-800 px-2.5 py-1 rounded-full">
+                  {u.first_name} {u.last_name}
+                  <span className="text-[10px] text-purple-500">({getRoleTitle(u.role)})</span>
+                </span>
+              ))
+            )}
+          </div>
+        </div>
+      </div>
+
+      {/* Role Filter Bar */}
+      <div className="flex flex-wrap items-center gap-2 mb-4">
+        {[
+          { key: 'all', label: `All (${users.length})` },
+          { key: 'financial_team', label: `Financial Team (${users.filter((u) => FINANCIAL_TEAM_ROLES.has(u.role)).length})` },
+          { key: 'pastorate', label: `Pastorate (${users.filter((u) => PASTORATE_ROLES.has(u.role)).length})` },
+          { key: 'directors_hods', label: `Directors & HODs (${users.filter((u) => LEADERSHIP_UNIT_ROLES.has(u.role)).length})` },
+        ].map((tab) => (
+          <button
+            key={tab.key}
+            onClick={() => setRoleFilter(tab.key)}
+            className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors ${
+              roleFilter === tab.key
+                ? 'bg-brand-600 text-white'
+                : 'bg-white text-gray-600 border border-gray-200 hover:bg-gray-50'
+            }`}
+          >
+            {tab.label}
+          </button>
+        ))}
+      </div>
+
       <div className="table-wrapper">
         {loading ? (
           <div className="flex items-center justify-center py-16"><Loader2 size={28} className="animate-spin text-brand-500" /></div>
@@ -157,7 +255,7 @@ export default function UserManagement() {
           <table className="crm-table">
             <thead><tr><th>User</th><th>Role</th><th>Jurisdiction / Unit</th><th>Branch</th><th>Status</th><th>Last Login</th><th>Actions</th></tr></thead>
             <tbody>
-              {users.map(u => (
+              {filteredUsers.map(u => (
                 <tr key={u.id}>
                   <td>
                     <div className="flex items-center gap-3">

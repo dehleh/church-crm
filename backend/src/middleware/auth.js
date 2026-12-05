@@ -49,7 +49,7 @@ const authenticate = async (req, res, next) => {
     const exempt = LICENSE_EXEMPT.some(p => path.startsWith(p));
     if (!exempt && !rows[0].is_super_admin && !rows[0].is_whitelisted) {
       const plan = rows[0].subscription_plan;
-      const exp  = rows[0].subscription_expires_at ? new Date(rows[0].subscription_expires_at) : null;
+      const exp = rows[0].subscription_expires_at ? new Date(rows[0].subscription_expires_at) : null;
       const valid = plan && (!exp || exp > new Date());
       if (!valid) {
         return res.status(402).json({
@@ -83,7 +83,8 @@ const authenticate = async (req, res, next) => {
   }
 };
 
-const ADMIN_ROLES = ['senior_pastor', 'head_pastor', 'admin', 'church_admin', 'pastor', 'branch_pastor'];
+const ADMIN_ROLES = ['senior_pastor', 'head_pastor', 'admin', 'church_admin'];
+const BRANCH_SCOPED_ROLES = ['branch_admin', 'branch_pastor'];
 
 const authorize = (...roles) => {
   const allowed = roles.flat();
@@ -95,17 +96,18 @@ const authorize = (...roles) => {
 
     const userRole = req.user.role;
 
-    // Church Admin has general compound access to everything
+    // Church-wide Admins & Senior/Head Pastors have compound access
     if (ADMIN_ROLES.includes(userRole)) {
       return next();
     }
 
-    // Match exact role or standard aliases
+    // Match exact role or standard scoped aliases
     const isAllowed = allowed.some((role) => {
       if (role === userRole) return true;
       if (role === 'admin' && ADMIN_ROLES.includes(userRole)) return true;
-      if (role === 'finance' && (userRole === 'finance' || userRole === 'accountant')) return true;
+      if (role === 'finance' && ['finance', 'financial_team', 'accountant'].includes(userRole)) return true;
       if (role === 'pastor' && (userRole === 'pastor' || userRole === 'branch_pastor')) return true;
+      if (role === 'hod' && userRole === 'branch_admin') return true;
       return false;
     });
 
@@ -117,6 +119,18 @@ const authorize = (...roles) => {
     }
     next();
   };
+};
+
+// Blocks branch-scoped roles (branch_admin, branch_pastor) from church-wide admin mutations
+const rejectBranchScoped = (req, res, next) => {
+  if (req.user?.is_super_admin) return next();
+  if (BRANCH_SCOPED_ROLES.includes(req.user?.role)) {
+    return res.status(403).json({
+      success: false,
+      message: 'Church-wide administrator permissions are required for this action',
+    });
+  }
+  next();
 };
 
 const requireSuperAdmin = (req, res, next) => {
@@ -135,4 +149,4 @@ const tenantGuard = (req, res, next) => {
   next();
 };
 
-module.exports = { authenticate, authorize, requireSuperAdmin, tenantGuard };
+module.exports = { authenticate, authorize, rejectBranchScoped, requireSuperAdmin, tenantGuard, ADMIN_ROLES };

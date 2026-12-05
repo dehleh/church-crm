@@ -3,6 +3,7 @@ const { v4: uuidv4 } = require('uuid');
 const logger = require('../config/logger');
 const { resolveWriteBranchId, applyBranchFilter } = require('../utils/branchScope');
 const { syncBudgetSpend } = require('../utils/budgetSync');
+const { notifyFinancialTeamAndPastorate } = require('../services/financeNotificationService');
 
 const REVIEW_STATUSES = ['approved', 'disputed', 'correction', 'rejected'];
 const ALLOWED_TRANSITIONS = {
@@ -68,7 +69,29 @@ const createRequisition = async (req, res) => {
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
       [uuidv4(), req.churchId, finalBranchId, title, description || null, requisitionMonth, departmentId || null, JSON.stringify(items || []), totalAmount || 0, req.user.id, notes || null]
     );
-    return res.status(201).json({ success: true, data: rows[0] });
+    const reqRecord = rows[0];
+    const raisedByName = `${req.user?.first_name || ''} ${req.user?.last_name || ''}`.trim() || req.user?.email || 'Church Team';
+    let deptName = null;
+    if (departmentId) {
+      const dRes = await query('SELECT name FROM departments WHERE id = $1', [departmentId]).catch(() => ({ rows: [] }));
+      deptName = dRes.rows[0]?.name || null;
+    }
+
+    notifyFinancialTeamAndPastorate({
+      churchId: req.churchId,
+      branchId: finalBranchId,
+      type: 'requisition_raised',
+      title: `New Requisition Raised: ${reqRecord.title}`,
+      message: `${raisedByName}${deptName ? ` (${deptName})` : ''} raised a requisition for ${requisitionMonth}.`,
+      entityType: 'requisition',
+      entityId: reqRecord.id,
+      actionUrl: '/procurement',
+      raisedByName,
+      departmentName: deptName,
+      amount: reqRecord.total_amount,
+    }).catch(() => {});
+
+    return res.status(201).json({ success: true, data: reqRecord });
   } catch (err) {
     logger.error('createRequisition error:', { error: err.message });
     return res.status(500).json({ success: false, message: 'Server error' });
@@ -103,10 +126,10 @@ const updateRequisition = async (req, res) => {
       if (status === 'disbursed') {
         return res.status(400).json({ success: false, message: 'Use the disbursement endpoint to disburse funds' });
       }
-      if (REVIEW_STATUSES.includes(status) && req.user?.role === 'hod' && !req.user?.is_super_admin) {
-        return res.status(403).json({ success: false, message: 'HODs cannot approve, reject, dispute, or return requisitions' });
+      if (REVIEW_STATUSES.includes(status) && ['hod', 'branch_admin'].includes(req.user?.role) && !req.user?.is_super_admin) {
+        return res.status(403).json({ success: false, message: 'HODs and branch admins cannot approve, reject, dispute, or return requisitions' });
       }
-      if (status === 'approved' && existing.raised_by === req.user?.id && !['head_pastor', 'admin', 'church_admin'].includes(req.user?.role) && !req.user?.is_super_admin) {
+      if (status === 'approved' && existing.raised_by === req.user?.id && !['senior_pastor', 'head_pastor', 'admin', 'church_admin'].includes(req.user?.role) && !req.user?.is_super_admin) {
         return res.status(403).json({ success: false, message: 'You cannot approve your own requisition' });
       }
       const allowedNext = ALLOWED_TRANSITIONS[existing.status] || [];
@@ -153,6 +176,23 @@ const updateRequisition = async (req, res) => {
     const { rows } = await query(
       `UPDATE requisitions SET ${updates.join(', ')}, updated_at = NOW() WHERE id = $1 AND church_id = $2 RETURNING *`, params
     );
+
+    if (status === 'submitted' && existing.status !== 'submitted' && rows[0]) {
+      const raisedByName = `${req.user?.first_name || ''} ${req.user?.last_name || ''}`.trim() || req.user?.email || 'Church Team';
+      notifyFinancialTeamAndPastorate({
+        churchId: req.churchId,
+        branchId: rows[0].branch_id || null,
+        type: 'requisition_raised',
+        title: `Requisition Submitted: ${rows[0].title}`,
+        message: `${raisedByName} submitted requisition "${rows[0].title}" for Financial Team and Pastorate review.`,
+        entityType: 'requisition',
+        entityId: rows[0].id,
+        actionUrl: '/procurement',
+        raisedByName,
+        amount: rows[0].total_amount,
+      }).catch(() => {});
+    }
+
     return res.json({ success: true, data: rows[0] });
   } catch (err) {
     logger.error('updateRequisition error:', { error: err.message });
@@ -206,15 +246,31 @@ const createPurchaseRequest = async (req, res) => {
        VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING *`,
       [uuidv4(), req.churchId, finalBranchId, requisitionId || null, title, description || null, vendorName || null, JSON.stringify(items || []), totalAmount || 0, priority || 'normal', req.user.id]
     );
-    return res.status(201).json({ success: true, data: rows[0] });
+    const po = rows[0];
+    const raisedByName = `${req.user?.first_name || ''} ${req.user?.last_name || ''}`.trim() || req.user?.email || 'Church Team';
+
+    notifyFinancialTeamAndPastorate({
+      churchId: req.churchId,
+      branchId: finalBranchId,
+      type: 'purchase_order_raised',
+      title: `New Purchase Order Raised: ${po.title}`,
+      message: `${raisedByName} raised a ${po.priority || 'normal'} priority purchase order${vendorName ? ` (Vendor: ${vendorName})` : ''}.`,
+      entityType: 'purchase_request',
+      entityId: po.id,
+      actionUrl: '/procurement',
+      raisedByName,
+      amount: po.total_amount,
+    }).catch(() => {});
+
+    return res.status(201).json({ success: true, data: po });
   } catch (err) { return res.status(500).json({ success: false, message: 'Server error' }); }
 };
 
 const reviewPurchaseRequest = async (req, res) => {
   const { id } = req.params;
   const { status, reviewNotes } = req.body;
-  if (req.user?.role === 'hod' && !req.user?.is_super_admin) {
-    return res.status(403).json({ success: false, message: 'HODs cannot review purchase requests' });
+  if (['hod', 'branch_admin'].includes(req.user?.role) && !req.user?.is_super_admin) {
+    return res.status(403).json({ success: false, message: 'HODs and branch admins cannot review purchase requests' });
   }
   try {
     let conditions = ['id = $1', 'church_id = $2'];

@@ -1,7 +1,7 @@
 const express = require('express');
 const router = express.Router();
 const c = require('../controllers/settingsController');
-const { authenticate, authorize } = require('../middleware/auth');
+const { authenticate, authorize, rejectBranchScoped } = require('../middleware/auth');
 const { upload, uploadFor } = require('../middleware/upload');
 const { body } = require('express-validator');
 const { handleValidationErrors } = require('../middleware/errorHandler');
@@ -9,11 +9,11 @@ const { handleValidationErrors } = require('../middleware/errorHandler');
 router.use(authenticate);
 router.get('/', c.getChurchSettings);
 router.get('/stats', c.getChurchStats);
-router.post('/upload-branding', authorize('admin', 'pastor', 'director'), uploadFor('branding'), upload.single('file'), c.uploadBrandingAsset);
-router.get('/messaging', authorize('admin', 'pastor'), c.getMessagingConfig);
-router.put('/messaging', authorize('admin', 'pastor'), c.updateMessagingConfig);
-router.post('/messaging/test', authorize('admin', 'pastor'), c.testMessaging);
-router.put('/church', authorize('admin', 'pastor'), [
+router.post('/upload-branding', authorize('admin', 'pastor', 'director'), rejectBranchScoped, uploadFor('branding'), upload.single('file'), c.uploadBrandingAsset);
+router.get('/messaging', authorize('admin', 'pastor'), rejectBranchScoped, c.getMessagingConfig);
+router.put('/messaging', authorize('admin', 'pastor'), rejectBranchScoped, c.updateMessagingConfig);
+router.post('/messaging/test', authorize('admin', 'pastor'), rejectBranchScoped, c.testMessaging);
+router.put('/church', authorize('admin', 'pastor'), rejectBranchScoped, [
   body('name').optional().trim(),
 ], handleValidationErrors, c.updateChurchSettings);
 router.put('/profile', [

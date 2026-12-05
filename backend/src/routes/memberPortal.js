@@ -85,6 +85,15 @@ router.post('/pastoral-appointments/:id/acknowledge', acknowledgeMyAppointment);
 router.get('/departments/:departmentId/checklists/active', c.getActiveDepartmentChecklist);
 router.post('/checklists/items/:itemId/toggle', c.toggleChecklistItemMember);
 
+// Member Testimonies & Praise Reports
+router.get('/testimonies', c.listMyTestimonies);
+router.post('/testimonies', c.submitMyTestimony);
+
+// Facility & Asset Whistleblower Reporting
+router.get('/facility-incidents', c.listMyFacilityIncidents);
+router.post('/facility-incidents', c.submitFacilityIncident);
+router.post('/upload-photo', uploadFor('media'), upload.single('photo'), c.uploadPortalPhoto);
+
 module.exports = router;
 
 

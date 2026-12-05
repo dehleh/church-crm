@@ -1112,21 +1112,27 @@ export default function Reports() {
                     <h3 className="font-bold text-gray-800 text-sm mb-4">
                       Departmental Budget Utilization Rate (%)
                     </h3>
-                    <ResponsiveContainer width="100%" height={260}>
-                      <BarChart
-                        data={reportData.departmentUtilization || []}
-                        layout="vertical"
-                        margin={{ top: 5, right: 45, left: 60, bottom: 5 }}
-                      >
-                        <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#e5e7eb" />
-                        <XAxis type="number" domain={[0, 100]} tickFormatter={v => `${v}%`} tick={{ fontSize: 11 }} />
-                        <YAxis dataKey="name" type="category" tickLine={false} axisLine={false} tick={{ fontSize: 12, fill: '#334155' }} width={120} />
-                        <Tooltip formatter={v => `${v}%`} />
-                        <Bar dataKey="rate" fill="#0e6080" radius={[0, 4, 4, 0]} barSize={20}>
-                          <LabelList dataKey="rate" position="right" formatter={v => `${v}%`} style={{ fill: '#0f172a', fontWeight: 'bold', fontSize: 11 }} />
-                        </Bar>
-                      </BarChart>
-                    </ResponsiveContainer>
+                    {(reportData.departmentUtilization || []).length === 0 ? (
+                      <div className="py-12 text-center text-sm text-gray-500">
+                        No budgets have been created for {selectedYear} yet. Create a church or departmental budget to view utilization analytics.
+                      </div>
+                    ) : (
+                      <ResponsiveContainer width="100%" height={260}>
+                        <BarChart
+                          data={reportData.departmentUtilization}
+                          layout="vertical"
+                          margin={{ top: 5, right: 45, left: 60, bottom: 5 }}
+                        >
+                          <CartesianGrid strokeDasharray="3 3" horizontal={false} stroke="#e5e7eb" />
+                          <XAxis type="number" domain={[0, 100]} tickFormatter={v => `${v}%`} tick={{ fontSize: 11 }} />
+                          <YAxis dataKey="name" type="category" tickLine={false} axisLine={false} tick={{ fontSize: 12, fill: '#334155' }} width={120} />
+                          <Tooltip formatter={v => `${v}%`} />
+                          <Bar dataKey="rate" fill="#0e6080" radius={[0, 4, 4, 0]} barSize={20}>
+                            <LabelList dataKey="rate" position="right" formatter={v => `${v}%`} style={{ fill: '#0f172a', fontWeight: 'bold', fontSize: 11 }} />
+                          </Bar>
+                        </BarChart>
+                      </ResponsiveContainer>
+                    )}
                   </div>
                 </div>
               </div>

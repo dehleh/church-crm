@@ -94,6 +94,17 @@ export const memberPortalAPI = {
   // Pre-Service Department Checklist
   getActiveDepartmentChecklist: (departmentId) => memberApi.get(`/me/departments/${departmentId}/checklists/active`),
   toggleChecklistItem: (itemId) => memberApi.post(`/me/checklists/items/${itemId}/toggle`),
+  // Testimonies & Praise Reports
+  listTestimonies: () => memberApi.get('/me/testimonies'),
+  submitTestimony: (data) => memberApi.post('/me/testimonies', data),
+  // Facility & Asset Whistleblower Reporting
+  listFacilityIncidents: () => memberApi.get('/me/facility-incidents'),
+  submitFacilityIncident: (data) => memberApi.post('/me/facility-incidents', data),
+  uploadPhoto: (file) => {
+    const fd = new FormData();
+    fd.append('photo', file);
+    return memberApi.post('/me/upload-photo', fd, { headers: { 'Content-Type': 'multipart/form-data' } });
+  },
 };
 
 

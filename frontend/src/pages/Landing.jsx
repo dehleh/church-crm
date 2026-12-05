@@ -27,7 +27,7 @@ const STEPS = [
 
 const PRICING = [
   {
-    name: 'Starter', price: '₦250,000', period: '/ year', tagline: 'Billed annually — perfect for a single-branch church getting started',
+    name: 'Starter', price: '₦400,000', period: '/ year', tagline: 'Billed annually — perfect for a single-branch church getting started',
     features: [
       'Single branch HQ',
       'Up to 250 members',
@@ -41,7 +41,7 @@ const PRICING = [
     cta: 'Start 14-Day Trial', highlight: false,
   },
   {
-    name: 'Growth', price: '₦600,000', period: '/ year', tagline: 'Billed annually — for growing churches with multiple branches',
+    name: 'Growth', price: '₦800,000', period: '/ year', tagline: 'Billed annually — for growing churches with multiple branches',
     features: [
       'Up to 3 branch campuses',
       'Up to 500 members',

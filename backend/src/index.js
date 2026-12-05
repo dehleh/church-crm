@@ -206,6 +206,7 @@ app.use('/api/pastoral-appointments', require('./routes/pastoralAppointments'));
 app.use('/api/pledges', require('./routes/pledges'));
 app.use('/api/okrs', require('./routes/okrs'));
 app.use('/api/testimonies', require('./routes/testimonies'));
+app.use('/api/notifications', require('./routes/notifications'));
 
 // Initialize background job queue (BullMQ if REDIS_URL set, in-process otherwise).
 // Importing csvImportController here also registers the CSV processors.

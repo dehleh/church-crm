@@ -16,7 +16,7 @@ jest.mock('../../src/config/logger', () => ({
 }));
 
 const jwt = require('jsonwebtoken');
-const { authenticate, authorize } = require('../../src/middleware/auth');
+const { authenticate, authorize, rejectBranchScoped } = require('../../src/middleware/auth');
 const db = require('../../src/config/database');
 
 function mockReqRes() {
@@ -90,5 +90,37 @@ describe('authorize middleware', () => {
     req.user = { role: 'viewer' };
     authorize('super_admin', 'admin')(req, res, next);
     expect(res.status).toHaveBeenCalledWith(403);
+  });
+
+  it('should block pastor and branch_pastor from admin-only routes', () => {
+    for (const role of ['pastor', 'branch_pastor']) {
+      const { req, res, next } = mockReqRes();
+      req.user = { role };
+      authorize('admin')(req, res, next);
+      expect(res.status).toHaveBeenCalledWith(403);
+      expect(next).not.toHaveBeenCalled();
+    }
+  });
+
+  it('should allow senior_pastor and admin on admin-only routes', () => {
+    for (const role of ['senior_pastor', 'head_pastor', 'admin']) {
+      const { req, res, next } = mockReqRes();
+      req.user = { role };
+      authorize('admin')(req, res, next);
+      expect(next).toHaveBeenCalled();
+    }
+  });
+
+  it('should map branch_admin to operational hod routes but block church-wide admin mutations', () => {
+    const op = mockReqRes();
+    op.req.user = { role: 'branch_admin' };
+    authorize('admin', 'pastor', 'director', 'hod')(op.req, op.res, op.next);
+    expect(op.next).toHaveBeenCalled();
+
+    const scoped = mockReqRes();
+    scoped.req.user = { role: 'branch_admin' };
+    rejectBranchScoped(scoped.req, scoped.res, scoped.next);
+    expect(scoped.res.status).toHaveBeenCalledWith(403);
+    expect(scoped.next).not.toHaveBeenCalled();
   });
 });

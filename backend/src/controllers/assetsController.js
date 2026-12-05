@@ -1,7 +1,9 @@
 const { query } = require('../config/database');
 const { v4: uuidv4 } = require('uuid');
+const fs = require('fs');
 const logger = require('../config/logger');
 const { resolveWriteBranchId, applyBranchFilter } = require('../utils/branchScope');
+const storageService = require('../services/storageService');
 
 // GET /api/assets/stats
 const getAssetStats = async (req, res) => {
@@ -221,7 +223,22 @@ const uploadAssetPhoto = async (req, res) => {
     if (!req.file) {
       return res.status(400).json({ success: false, message: 'No image file uploaded' });
     }
-    const photoUrl = `/uploads/media/${req.file.filename}`;
+    let photoUrl;
+    if (storageService.isS3Configured) {
+      const fileBuffer = req.file.buffer || fs.readFileSync(req.file.path);
+      const uploaded = await storageService.uploadFile({
+        buffer: fileBuffer,
+        filename: req.file.originalname || req.file.filename,
+        mimetype: req.file.mimetype,
+        folder: 'media',
+      });
+      photoUrl = uploaded.url;
+      if (req.file.path && fs.existsSync(req.file.path)) {
+        fs.unlinkSync(req.file.path);
+      }
+    } else {
+      photoUrl = `/uploads/media/${req.file.filename}`;
+    }
     return res.json({
       success: true,
       url: photoUrl,

@@ -54,7 +54,7 @@ router.get('/summary', authorize('admin', 'pastor', 'finance'), c.getFinanceSumm
  *       201: { description: Transaction created }
  */
 router.get('/transactions', authorize('admin', 'pastor', 'finance'), c.getTransactions);
-router.post('/transactions', authorize('admin', 'finance'), [
+router.post('/transactions', authorize('admin', 'pastor', 'finance'), [
   body('transactionType').notEmpty().isIn(['income', 'expense']),
   body('amount').isFloat({ gt: 0 }),
   body('paymentMethod').optional().isIn(['cash', 'transfer', 'card', 'cheque', 'ussd']),
@@ -75,7 +75,7 @@ router.post('/transactions', authorize('admin', 'finance'), [
  *       201: { description: Account created }
  */
 router.get('/accounts', authorize('admin', 'pastor', 'finance'), c.getAccounts);
-router.post('/accounts', authorize('admin', 'finance'), [
+router.post('/accounts', authorize('admin', 'pastor', 'finance'), [
   body('name').notEmpty().trim().escape(),
 ], handleValidationErrors, c.createAccount);
 
@@ -89,12 +89,12 @@ router.post('/accounts', authorize('admin', 'finance'), [
  *       200: { description: Category list }
  */
 router.get('/categories', authorize('admin', 'pastor', 'finance'), c.getCategories);
-router.post('/categories', authorize('admin', 'finance'), [
+router.post('/categories', authorize('admin', 'pastor', 'finance'), [
   body('name').notEmpty().trim().escape(),
 ], handleValidationErrors, c.createCategory);
 
 // CSV Import
 const csv = require('../controllers/csvImportController');
-router.post('/transactions/import', authorize('admin', 'finance'), csv.importTransactions);
+router.post('/transactions/import', authorize('admin', 'pastor', 'finance'), csv.importTransactions);
 
 module.exports = router;

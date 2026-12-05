@@ -642,8 +642,8 @@ async function processSubscriptionTrialReminders() {
             <p>We hope ChurchOS has been a blessing to <strong>${church.name}</strong> over the past two weeks.</p>
             <p>Your 14-day trial period is ending in <strong>${daysText}</strong>. To keep uninterrupted access to your member directory, service check-ins, financial records, and church branches, please choose a subscription plan:</p>
             <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 8px; padding: 16px; margin: 20px 0;">
-              <p style="margin: 0 0 8px 0;"><strong>• Starter Plan:</strong> ₦250,000 / year (Single Campus HQ — Billed Annually)</p>
-              <p style="margin: 0;"><strong>• Growth Plan:</strong> ₦600,000 / year (Up to 3 Campuses & Branches — Billed Annually)</p>
+              <p style="margin: 0 0 8px 0;"><strong>• Starter Plan:</strong> ₦400,000 / year (Single Campus HQ — Billed Annually)</p>
+              <p style="margin: 0;"><strong>• Growth Plan:</strong> ₦800,000 / year (Up to 3 Campuses & Branches — Billed Annually)</p>
             </div>
             <div style="text-align: center; margin: 30px 0;">
               <a href="${loginUrl}" style="background: #4338ca; color: #ffffff; padding: 12px 28px; border-radius: 8px; text-decoration: none; font-weight: bold; display: inline-block;">

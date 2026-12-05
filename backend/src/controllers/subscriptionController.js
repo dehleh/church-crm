@@ -284,8 +284,10 @@ const verifySubscription = async (req, res) => {
     const newExpiresAt = new Date(baseDate.getTime() + daysToAdd * 24 * 60 * 60 * 1000);
 
     const plan = tx.plan;
-    const multiBranch = plan === 'growth' || plan === 'enterprise';
-    const branchLimit = plan === 'growth' ? 3 : (plan === 'starter' ? 1 : null);
+    const planConfig = getPlan(plan);
+    const multiBranch = planConfig ? Boolean(planConfig.multiBranch) : (plan === 'growth' || plan === 'enterprise');
+    const branchLimit = planConfig ? planConfig.branchLimit : (plan === 'growth' ? 3 : (plan === 'starter' ? 1 : null));
+    const memberLimit = planConfig ? planConfig.memberLimit : (plan === 'growth' ? 500 : (plan === 'starter' ? 250 : null));
 
     const updateRes = await client.query(
       `UPDATE churches SET
@@ -294,10 +296,11 @@ const verifySubscription = async (req, res) => {
          subscription_expires_at = $2,
          multi_branch_enabled = $3,
          branch_limit = $4,
+         member_limit = $5,
          updated_at = NOW()
-       WHERE id = $5
-       RETURNING id, name, slug, subscription_plan, subscription_status, subscription_expires_at, multi_branch_enabled, branch_limit`,
-      [plan, newExpiresAt, multiBranch, branchLimit, req.churchId]
+       WHERE id = $6
+       RETURNING id, name, slug, subscription_plan, subscription_status, subscription_expires_at, multi_branch_enabled, branch_limit, member_limit`,
+      [plan, newExpiresAt, multiBranch, branchLimit, memberLimit, req.churchId]
     );
 
     // Audit log
@@ -428,8 +431,10 @@ const handlePaystackWebhook = async (req, res) => {
             const daysToAdd = 365; // Exclusively annual subscription (+1 year)
             const newExpiresAt = new Date(baseDate.getTime() + daysToAdd * 24 * 60 * 60 * 1000);
             const plan = tx.plan;
-            const multiBranch = plan === 'growth' || plan === 'enterprise';
-            const branchLimit = plan === 'growth' ? 3 : (plan === 'starter' ? 1 : null);
+            const planConfig = getPlan(plan);
+            const multiBranch = planConfig ? Boolean(planConfig.multiBranch) : (plan === 'growth' || plan === 'enterprise');
+            const branchLimit = planConfig ? planConfig.branchLimit : (plan === 'growth' ? 3 : (plan === 'starter' ? 1 : null));
+            const memberLimit = planConfig ? planConfig.memberLimit : (plan === 'growth' ? 500 : (plan === 'starter' ? 250 : null));
 
             await client.query(
               `UPDATE churches SET
@@ -438,9 +443,10 @@ const handlePaystackWebhook = async (req, res) => {
                  subscription_expires_at = $2,
                  multi_branch_enabled = $3,
                  branch_limit = $4,
+                 member_limit = $5,
                  updated_at = NOW()
-               WHERE id = $5`,
-              [plan, newExpiresAt, multiBranch, branchLimit, tx.church_id]
+               WHERE id = $6`,
+              [plan, newExpiresAt, multiBranch, branchLimit, memberLimit, tx.church_id]
             );
             await client.query('COMMIT');
             logger.info('Subscription activated via Paystack webhook', { reference, churchId: tx.church_id });

@@ -3,7 +3,7 @@ import { Outlet, NavLink, useNavigate, useParams, Navigate } from 'react-router-
 import {
   Home, User, DollarSign, Calendar, HandHeart, LogOut, Loader2,
   Heart, MessageCircle, Users, Menu, X, MapPin, BookOpen, GraduationCap,
-  Cake, Film, Bell
+  Cake, Film, Bell, Sparkles, ShieldAlert
 } from 'lucide-react';
 import { memberPortalAPI } from '../../api/memberClient';
 import { getAssetUrl } from '../../api/client';
@@ -20,10 +20,12 @@ const NAV = [
   { to: 'events',        label: 'Events & Services',    icon: Calendar,      moduleKey: 'events' },
   { to: 'fellowship',    label: 'Fellowship / Cells',   icon: MapPin,        moduleKey: 'fellowship' },
   { to: 'groups',        label: 'My Groups',            icon: Users,         moduleKey: 'groups' },
-  { to: 'prayer',        label: 'Prayer Requests',      icon: HandHeart,     moduleKey: 'prayer' },
-  { to: 'counseling',    label: 'Pastoral Counseling',  icon: MessageCircle, moduleKey: 'counseling' },
-  { to: 'welfare',       label: 'Welfare Support',      icon: Heart,         moduleKey: 'welfare' },
-  { to: 'profile',       label: 'My Profile',           icon: User },
+  { to: 'prayer',          label: 'Prayer Requests',      icon: HandHeart,     moduleKey: 'prayer' },
+  { to: 'testimonies',     label: 'Testimonies & Praise', icon: Sparkles },
+  { to: 'counseling',      label: 'Pastoral Counseling',  icon: MessageCircle, moduleKey: 'counseling' },
+  { to: 'welfare',         label: 'Welfare Support',      icon: Heart,         moduleKey: 'welfare' },
+  { to: 'facility-report', label: 'Report Facility Issue',icon: ShieldAlert },
+  { to: 'profile',         label: 'My Profile',           icon: User },
 ];
 
 

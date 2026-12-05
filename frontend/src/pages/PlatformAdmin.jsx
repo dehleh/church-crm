@@ -539,8 +539,8 @@ export default function PlatformAdmin() {
               <select className="input" value={settingsForm.subscriptionPlan}
                 onChange={(e)=>setSettingsForm(f=>({...f, subscriptionPlan: e.target.value}))}>
                 <option value="trial">14-Day Free Trial</option>
-                <option value="starter">Starter — ₦250,000 / year (single branch)</option>
-                <option value="growth">Growth — ₦600,000 / year (≤3 branches / ≤500 members)</option>
+                <option value="starter">Starter — ₦400,000 / year (single branch)</option>
+                <option value="growth">Growth — ₦800,000 / year (≤3 branches / ≤500 members)</option>
                 <option value="enterprise">Enterprise — Custom quotation (10+ branches / 5,000+ members)</option>
               </select>
             </div>

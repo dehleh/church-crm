@@ -2,6 +2,7 @@ const { query, getClient } = require('../config/database');
 const { v4: uuidv4 } = require('uuid');
 const logger = require('../config/logger');
 const { resolveWriteBranchId, applyBranchFilter } = require('../utils/branchScope');
+const { notifyFinancialTeamAndPastorate } = require('../services/financeNotificationService');
 
 // Helper to calculate total from line items if provided
 function calculateItemsTotal(items) {
@@ -184,7 +185,7 @@ const createBudget = async (req, res) => {
       submittedAt = new Date();
       submittedBy = req.user.id;
     } else if (status === 'approved' || status === 'active') {
-      if (['admin', 'pastor', 'finance'].includes(req.user.role)) {
+      if (['admin', 'church_admin', 'senior_pastor', 'head_pastor', 'pastor', 'finance', 'financial_team', 'accountant'].includes(req.user.role)) {
         approvedAt = new Date();
         approvedBy = req.user.id;
         finalStatus = 'approved';
@@ -283,6 +284,28 @@ const createBudget = async (req, res) => {
       status: finalStatus,
       itemsCount: insertedItems.length
     });
+
+    if (finalStatus === 'submitted') {
+      const raisedByName = `${req.user?.first_name || ''} ${req.user?.last_name || ''}`.trim() || req.user?.email || 'Church Team';
+      let deptName = null;
+      if (finalDeptId) {
+        const dRes = await query('SELECT name FROM departments WHERE id = $1', [finalDeptId]).catch(() => ({ rows: [] }));
+        deptName = dRes.rows[0]?.name || null;
+      }
+      notifyFinancialTeamAndPastorate({
+        churchId: req.churchId,
+        branchId: finalBranchId,
+        type: 'budget_submitted',
+        title: `New Budget Submitted: ${createdBudget.name}`,
+        message: `${raisedByName}${deptName ? ` (${deptName})` : ''} submitted a ${periodType} budget proposal for review and approval.`,
+        entityType: 'budget',
+        entityId: budgetId,
+        actionUrl: '/budgets',
+        raisedByName,
+        departmentName: deptName,
+        amount: finalTotal,
+      }).catch(() => {});
+    }
 
     return res.status(201).json({
       success: true,
@@ -454,6 +477,28 @@ const submitBudget = async (req, res) => {
     );
 
     if (!rows[0]) return res.status(404).json({ success: false, message: 'Budget not found' });
+
+    const budget = rows[0];
+    const raisedByName = `${req.user?.first_name || ''} ${req.user?.last_name || ''}`.trim() || req.user?.email || 'Church Team';
+    let deptName = null;
+    if (budget.department_id) {
+      const dRes = await query('SELECT name FROM departments WHERE id = $1', [budget.department_id]).catch(() => ({ rows: [] }));
+      deptName = dRes.rows[0]?.name || null;
+    }
+
+    notifyFinancialTeamAndPastorate({
+      churchId: req.churchId,
+      branchId: budget.branch_id || null,
+      type: 'budget_submitted',
+      title: `Budget Submitted for Review: ${budget.name}`,
+      message: `${raisedByName}${deptName ? ` (${deptName})` : ''} submitted a budget proposal for Financial Team and Pastorate approval.`,
+      entityType: 'budget',
+      entityId: budget.id,
+      actionUrl: '/budgets',
+      raisedByName,
+      departmentName: deptName,
+      amount: budget.total_amount,
+    }).catch(() => {});
 
     logger.info('Department budget submitted for review', { budgetId: id, user: req.user.id });
     return res.json({

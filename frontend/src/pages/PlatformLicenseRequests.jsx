@@ -14,8 +14,8 @@ const STATUS_STYLE = {
 };
 
 const PLAN_LABEL = {
-  starter:    'Starter (₦25k)',
-  growth:     'Growth (₦60k)',
+  starter:    'Starter (₦400k)',
+  growth:     'Growth (₦800k)',
   enterprise: 'Enterprise',
 };
 

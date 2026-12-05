@@ -71,6 +71,8 @@ const MemberPortalDiscipleship = lazy(() => import('./pages/portal/MemberPortalD
 const MemberPortalBirthdays = lazy(() => import('./pages/portal/MemberPortalBirthdays'));
 const MemberPortalAnnouncements = lazy(() => import('./pages/portal/MemberPortalAnnouncements'));
 const MemberPortalMedia = lazy(() => import('./pages/portal/MemberPortalMedia'));
+const MemberPortalTestimonies = lazy(() => import('./pages/portal/MemberPortalTestimonies'));
+const MemberPortalFacilityReport = lazy(() => import('./pages/portal/MemberPortalFacilityReport'));
 
 function PageLoader() {
   return (
@@ -175,6 +177,8 @@ export default function App() {
             <Route path="groups" element={<L><MemberPortalGroups /></L>} />
             <Route path="counseling" element={<L><MemberPortalCounseling /></L>} />
             <Route path="welfare" element={<L><MemberPortalWelfare /></L>} />
+            <Route path="testimonies" element={<L><MemberPortalTestimonies /></L>} />
+            <Route path="facility-report" element={<L><MemberPortalFacilityReport /></L>} />
           </Route>
 
           {/* Platform Admin — completely separate shell */}
@@ -202,11 +206,11 @@ export default function App() {
             <Route path="fellowship" element={<RoleRoute allowedRoles={['admin', 'pastor', 'director', 'hod']}><L><Fellowship /></L></RoleRoute>} />
             <Route path="groups" element={<RoleRoute allowedRoles={['admin', 'pastor', 'director', 'hod']}><L><Groups /></L></RoleRoute>} />
 
-            <Route path="branches" element={<RoleRoute allowedRoles={['admin', 'pastor']}><L><Branches /></L></RoleRoute>} />
+            <Route path="branches" element={<RoleRoute allowedRoles={['admin', 'global_pastor']}><L><Branches /></L></RoleRoute>} />
             <Route path="media" element={<RoleRoute allowedRoles={['admin', 'pastor', 'director', 'hod']}><L><Media /></L></RoleRoute>} />
             <Route path="prayer" element={<RoleRoute allowedRoles={['admin', 'pastor', 'director', 'hod']}><L><Prayer /></L></RoleRoute>} />
             <Route path="communications" element={<RoleRoute allowedRoles={['admin', 'pastor', 'director']}><L><Communications /></L></RoleRoute>} />
-            <Route path="users" element={<RoleRoute allowedRoles={['admin', 'pastor']}><L><UserManagement /></L></RoleRoute>} />
+            <Route path="users" element={<RoleRoute allowedRoles={['admin', 'global_pastor']}><L><UserManagement /></L></RoleRoute>} />
             <Route path="reports" element={<RoleRoute allowedRoles={['admin', 'pastor', 'director', 'finance']}><L><Reports /></L></RoleRoute>} />
             <Route path="follow-ups" element={<RoleRoute allowedRoles={['admin', 'pastor', 'director', 'hod']}><L><FollowUps /></L></RoleRoute>} />
             <Route path="assets" element={<RoleRoute allowedRoles={['admin', 'pastor', 'director', 'hod']}><L><Assets /></L></RoleRoute>} />
@@ -215,7 +219,7 @@ export default function App() {
             <Route path="procurement" element={<RoleRoute allowedRoles={['admin', 'pastor', 'director', 'finance', 'hod']}><L><Procurement /></L></RoleRoute>} />
             <Route path="okrs" element={<RoleRoute allowedRoles={['admin', 'pastor', 'director', 'hod']}><L><Okrs /></L></RoleRoute>} />
             <Route path="testimonies" element={<RoleRoute allowedRoles={['admin', 'pastor', 'director', 'hod']}><L><Testimonies /></L></RoleRoute>} />
-            <Route path="settings" element={<RoleRoute allowedRoles={['admin', 'pastor']}><L><Settings /></L></RoleRoute>} />
+            <Route path="settings" element={<RoleRoute allowedRoles={['admin', 'global_pastor']}><L><Settings /></L></RoleRoute>} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
