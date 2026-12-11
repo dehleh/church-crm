@@ -103,9 +103,11 @@ DB_PORT=5432
 DB_NAME=church_crm
 DB_USER=postgres
 DB_PASSWORD=your_password
-JWT_SECRET=your_super_secret_key_here
-JWT_REFRESH_SECRET=your_refresh_secret_here
+JWT_SECRET=generate_a_random_secret_of_at_least_32_characters
+JWT_REFRESH_SECRET=generate_a_different_random_secret_of_at_least_32_characters
 ```
+
+These values are for local development. For production, use the deployment configuration in [the operations runbook](docs/OPERATIONS_RUNBOOK.md); never reuse these sample values or enable demo seeding on a production database.
 
 ### 3. Create database and run migrations
 
@@ -114,7 +116,7 @@ createdb church_crm
 cd backend && npm run migrate
 ```
 
-### 4. Seed demo data (optional but recommended)
+### 4. Seed demo data (optional for local development only)
 
 ```bash
 cd backend && npm run seed

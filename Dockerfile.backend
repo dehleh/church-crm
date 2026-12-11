@@ -15,5 +15,9 @@ RUN mkdir -p /app/uploads/avatars /app/uploads/documents
 
 EXPOSE 8080
 
-# Run automated migrations then start backend server
-CMD ["sh", "-c", "node src/migrations/run.js && node src/index.js"]
+HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
+  CMD node -e "fetch('http://127.0.0.1:8080/health').then(r => process.exit(r.ok ? 0 : 1)).catch(() => process.exit(1))"
+
+# Run migrations once per container start (serialized with a PostgreSQL advisory lock),
+# then prevent the application startup path from repeating the migration pass.
+CMD ["sh", "-c", "if [ \"$AUTO_MIGRATE\" != \"false\" ]; then node src/migrations/run.js || exit $?; fi; AUTO_MIGRATE=false node src/index.js"]

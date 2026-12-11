@@ -72,33 +72,18 @@ if (isProduction) {
 }
 
 // CORS — allow multiple origins (comma-separated APP_URL) + trusted hostnames
-const allowedOrigins = (process.env.APP_URL || 'http://localhost:3000,http://localhost:5173,https://cos.themobilemissionary.org')
-  .split(',')
+const { isOriginAllowed } = require('./utils/corsOrigin');
+const allowedOrigins = [
+  ...(process.env.APP_URL || 'http://localhost:3000,http://localhost:5173,https://cos.themobilemissionary.org').split(','),
+  ...(process.env.CORS_ALLOWED_ORIGINS || '').split(','),
+]
   .map(o => o.trim())
   .filter(Boolean);
-
-const isAllowedCorsOrigin = (origin) => {
-  if (allowedOrigins.includes(origin) || allowedOrigins.includes('*')) return true;
-  try {
-    const parsed = new URL(origin);
-    const host = parsed.hostname.toLowerCase();
-    if (host === 'localhost' || host === '127.0.0.1') {
-      return parsed.protocol === 'http:' || parsed.protocol === 'https:';
-    }
-    if (parsed.protocol === 'https:') {
-      // Allow core platform domains, railway subdomains, and church custom domains
-      return true;
-    }
-  } catch {
-    return false;
-  }
-  return false;
-};
 
 app.use(cors({
   origin: (origin, cb) => {
     if (!origin) return cb(null, true);
-    if (isAllowedCorsOrigin(origin)) {
+    if (isOriginAllowed(origin, allowedOrigins, { allowLocalhost: !isProduction })) {
       return cb(null, true);
     }
     logger.warn(`Blocked by CORS: ${origin}`);
@@ -224,13 +209,17 @@ const { initScheduler, stopScheduler } = require('./services/schedulerService');
 // Health check — with DB verification
 const { healthCheck } = require('./config/database');
 app.get('/health', async (req, res) => {
-  const dbOk = await healthCheck();
-  const status = dbOk ? 'ok' : 'degraded';
-  res.status(dbOk ? 200 : 503).json({
+  let dbOk = false;
+  try { dbOk = await healthCheck(); } catch { dbOk = false; }
+  const queueOk = jobQueue.isReady();
+  const healthy = dbOk && queueOk;
+  const status = healthy ? 'ok' : 'degraded';
+  res.status(healthy ? 200 : 503).json({
     status,
     app: process.env.APP_NAME || 'ChurchOS',
     timestamp: new Date().toISOString(),
     db: dbOk ? 'connected' : 'unreachable',
+    queue: queueOk ? 'ready' : 'unavailable',
   });
 });
 

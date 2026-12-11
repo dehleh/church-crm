@@ -18,6 +18,7 @@ const processors = new Map();
 
 let queue = null;          // BullMQ Queue instance (if active)
 let worker = null;         // BullMQ Worker instance
+let redisConnection = null;
 let backend = 'memory';    // 'memory' | 'bullmq'
 
 const memoryJobs = new Map(); // id -> { name, status, progress, result, error, createdAt, completedAt }
@@ -46,7 +47,8 @@ const initQueue = () => {
   try {
     const { Queue, Worker } = require('bullmq');
     const IORedis = require('ioredis');
-    const connection = new IORedis(url, { maxRetriesPerRequest: null, enableReadyCheck: false });
+    const connection = new IORedis(url, { maxRetriesPerRequest: null, enableReadyCheck: true });
+    redisConnection = connection;
     connection.on('error', (e) => logger.warn('Redis error', { err: e.message }));
 
     queue = new Queue(QUEUE_NAME, { connection });
@@ -67,6 +69,10 @@ const initQueue = () => {
     backend = 'bullmq';
     logger.info('Job queue: BullMQ connected to Redis');
   } catch (err) {
+    if (process.env.NODE_ENV === 'production') {
+      logger.error('Production requires Redis-backed job processing', { err: err.message });
+      throw err;
+    }
     logger.warn('REDIS_URL set but BullMQ failed to init; falling back to memory queue', {
       err: err.message,
     });
@@ -153,11 +159,16 @@ const shutdown = async () => {
   try { if (queue) await queue.close(); } catch { /* ignore */ }
 };
 
+const isReady = () => backend === 'bullmq'
+  ? redisConnection?.status === 'ready'
+  : process.env.NODE_ENV !== 'production';
+
 module.exports = {
   initQueue,
   registerProcessor,
   enqueue,
   getJob,
   shutdown,
+  isReady,
   get backend() { return backend; },
 };
