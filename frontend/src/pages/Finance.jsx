@@ -2,9 +2,9 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { Link } from 'react-router-dom';
 import {
   DollarSign, Plus, TrendingUp, TrendingDown, Wallet, Loader2, ArrowUpRight,
-  ArrowDownRight, FileSpreadsheet, HeartHandshake, ClipboardList, FileText, Printer, Check
+  ArrowDownRight, FileSpreadsheet, HeartHandshake, ClipboardList, FileText, Printer, Check, CalendarDays, Sparkles
 } from 'lucide-react';
-import { financeAPI, givingAPI, membersAPI } from '../api/services';
+import { financeAPI, givingAPI, membersAPI, eventsAPI } from '../api/services';
 import { useAuth } from '../context/AuthContext';
 import { formatCurrency } from '../utils/currency';
 import Modal from '../components/ui/Modal';
@@ -24,12 +24,28 @@ export default function Finance() {
   const [categories, setCategories] = useState([]);
   const [monthlyTrend, setMonthlyTrend] = useState([]);
   const [byCategory, setByCategory] = useState([]);
+  const [byServiceType, setByServiceType] = useState([]);
+  const [serviceEvents, setServiceEvents] = useState([]);
   const [loading, setLoading] = useState(true);
   const [txLoading, setTxLoading] = useState(false);
   const [pagination, setPagination] = useState({ total: 0, page: 1, totalPages: 1 });
   const [typeFilter, setTypeFilter] = useState('');
+  const [serviceTypeFilter, setServiceTypeFilter] = useState('');
   const [modal, setModal] = useState(null);
   const [form, setForm] = useState({});
+  const [svcForm, setSvcForm] = useState({
+    serviceType: 'sunday_service',
+    transactionDate: format(new Date(), 'yyyy-MM-dd'),
+    paymentMethod: 'cash',
+    accountId: '',
+    eventId: '',
+    tithe: '',
+    offering: '',
+    seedsSown: '',
+    donations: '',
+    thanksgiving: '',
+    notes: '',
+  });
   const [saving, setSaving] = useState(false);
   const [period, setPeriod] = useState('month');
   const [catSearch, setCatSearch] = useState('');
@@ -55,7 +71,7 @@ export default function Finance() {
         setSelectedMemberId(mems[0].id);
         fetchStatementForMember(mems[0].id, statementYear);
       }
-    } catch {}
+    } catch { }
   };
 
   const fetchStatementForMember = async (memberId, yr) => {
@@ -88,6 +104,7 @@ export default function Finance() {
         expense: Number(r.expense || 0),
       })));
       setByCategory(d.byCategory || []);
+      setByServiceType(d.byServiceType || []);
       setAccounts(d.accounts || []);
     } catch { toast.error('Failed to load finance summary'); }
   }, [period]);
@@ -95,18 +112,27 @@ export default function Finance() {
   const fetchTransactions = useCallback(async (page = 1) => {
     setTxLoading(true);
     try {
-      const params = { page, limit: 15, ...(typeFilter && { type: typeFilter }) };
+      const params = {
+        page,
+        limit: 15,
+        ...(typeFilter && { type: typeFilter }),
+        ...(serviceTypeFilter && { serviceType: serviceTypeFilter }),
+      };
       const res = await financeAPI.transactions(params);
       setTransactions(res.data.data);
       setPagination(res.data.pagination);
-    } catch {}
+    } catch { }
     finally { setTxLoading(false); }
-  }, [typeFilter]);
+  }, [typeFilter, serviceTypeFilter]);
 
   useEffect(() => {
     setLoading(true);
-    Promise.all([fetchSummary(), fetchTransactions(1), financeAPI.categories().then(r => setCategories(r.data.data))])
-      .finally(() => setLoading(false));
+    Promise.all([
+      fetchSummary(),
+      fetchTransactions(1),
+      financeAPI.categories().then(r => setCategories(r.data.data)).catch(() => { }),
+      eventsAPI.list({ limit: 25 }).then(r => setServiceEvents(r.data.data || [])).catch(() => { }),
+    ]).finally(() => setLoading(false));
   }, [fetchSummary, fetchTransactions]);
 
   const set = k => e => setForm(f => ({ ...f, [k]: e.target.value }));
@@ -138,6 +164,47 @@ export default function Finance() {
       fetchSummary(); fetchTransactions(1);
     } catch { toast.error('Failed to save transaction'); }
     finally { setSaving(false); }
+  };
+
+  const svcTotal =
+    (Number(svcForm.tithe) || 0) +
+    (Number(svcForm.offering) || 0) +
+    (Number(svcForm.seedsSown) || 0) +
+    (Number(svcForm.donations) || 0) +
+    (Number(svcForm.thanksgiving) || 0);
+
+  const handleSaveServiceCollection = async () => {
+    if (svcTotal <= 0) {
+      return toast.error('Enter at least one non-zero collection amount (Tithe, Offering, Seeds Sown, or Donations).');
+    }
+    const items = [
+      { categoryName: 'Tithe', amount: Number(svcForm.tithe || 0) },
+      { categoryName: 'Offering', amount: Number(svcForm.offering || 0) },
+      { categoryName: 'Seeds Sown', amount: Number(svcForm.seedsSown || 0) },
+      { categoryName: 'Donations', amount: Number(svcForm.donations || 0) },
+      { categoryName: 'Thanksgiving', amount: Number(svcForm.thanksgiving || 0) },
+    ].filter((x) => x.amount > 0);
+
+    setSaving(true);
+    try {
+      const res = await financeAPI.recordServiceCollection({
+        serviceType: svcForm.serviceType,
+        eventId: svcForm.eventId || null,
+        accountId: svcForm.accountId || null,
+        transactionDate: svcForm.transactionDate || format(new Date(), 'yyyy-MM-dd'),
+        paymentMethod: svcForm.paymentMethod || 'cash',
+        notes: svcForm.notes || '',
+        items,
+      });
+      toast.success(res.data?.message || 'Service collection recorded!');
+      setModal(null);
+      fetchSummary();
+      fetchTransactions(1);
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Failed to record service collection');
+    } finally {
+      setSaving(false);
+    }
   };
 
   const CustomTooltip = ({ active, payload, label }) => {
@@ -194,7 +261,28 @@ export default function Finance() {
           <button onClick={() => setShowImport(true)} className="btn-secondary flex items-center gap-1.5">
             <FileSpreadsheet size={16} /> Import CSV
           </button>
-          <button onClick={() => { setForm({ transactionDate: format(new Date(), 'yyyy-MM-dd') }); setCatSearch(''); setModal('add'); }} className="btn-primary">
+          <button
+            onClick={() => {
+              setSvcForm({
+                serviceType: 'sunday_service',
+                transactionDate: format(new Date(), 'yyyy-MM-dd'),
+                paymentMethod: 'cash',
+                accountId: accounts[0]?.id || '',
+                eventId: '',
+                tithe: '',
+                offering: '',
+                seedsSown: '',
+                donations: '',
+                thanksgiving: '',
+                notes: '',
+              });
+              setModal('serviceCollection');
+            }}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold shadow-sm transition-colors"
+          >
+            <CalendarDays size={16} /> Sunday / Midweek Collection
+          </button>
+          <button onClick={() => { setForm({ transactionDate: format(new Date(), 'yyyy-MM-dd'), accountId: accounts[0]?.id || '' }); setCatSearch(''); setModal('add'); }} className="btn-primary">
             <Plus size={16} /> Record Transaction
           </button>
         </div>
@@ -267,7 +355,7 @@ export default function Finance() {
               <BarChart data={monthlyTrend} margin={{ left: -15 }}>
                 <CartesianGrid strokeDasharray="3 3" stroke="#f3f4f6" vertical={false} />
                 <XAxis dataKey="month" tick={{ fontSize: 11, fill: '#9ca3af' }} axisLine={false} tickLine={false} />
-                <YAxis tick={{ fontSize: 11, fill: '#9ca3af' }} axisLine={false} tickLine={false} tickFormatter={v => `₦${(v/1000).toFixed(0)}k`} />
+                <YAxis tick={{ fontSize: 11, fill: '#9ca3af' }} axisLine={false} tickLine={false} tickFormatter={v => `₦${(v / 1000).toFixed(0)}k`} />
                 <Tooltip content={<CustomTooltip />} />
                 <Bar dataKey="income" name="Income" fill="#10b981" radius={[3, 3, 0, 0]} />
                 <Bar dataKey="expense" name="Expense" fill="#ef4444" radius={[3, 3, 0, 0]} />
@@ -291,6 +379,43 @@ export default function Finance() {
         </div>
       </div>
 
+      {/* Service Income Breakdown Strip (Sunday vs Midweek) */}
+      {(() => {
+        const sumBySvc = (type) => byServiceType.filter((r) => r.service_type === type);
+        const sundayRows = sumBySvc('sunday_service');
+        const midweekRows = sumBySvc('midweek');
+        const sumTotal = (rows) => rows.reduce((s, r) => s + Number(r.total || 0), 0);
+        const sundayTotal = sumTotal(sundayRows);
+        const midweekTotal = sumTotal(midweekRows);
+        if (sundayTotal === 0 && midweekTotal === 0) return null;
+        return (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-6">
+            {[
+              { title: 'Sunday Service Collections', total: sundayTotal, rows: sundayRows, badge: 'bg-blue-50 text-blue-700 border-blue-200', border: 'border-l-blue-500' },
+              { title: 'Midweek Service Collections', total: midweekTotal, rows: midweekRows, badge: 'bg-purple-50 text-purple-700 border-purple-200', border: 'border-l-purple-500' },
+            ].map((blk) => (
+              <div key={blk.title} className={`card p-4 border-l-4 ${blk.border}`}>
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold uppercase tracking-wide text-gray-500">{blk.title}</span>
+                  <span className="text-lg font-extrabold font-display text-gray-900">{currency(blk.total)}</span>
+                </div>
+                <div className="mt-2.5 flex flex-wrap gap-1.5">
+                  {blk.rows.length === 0 ? (
+                    <span className="text-xs text-gray-400">No service collections recorded in this period</span>
+                  ) : (
+                    blk.rows.map((r) => (
+                      <span key={r.category_name} className={`text-[11px] font-semibold px-2.5 py-1 rounded-full border ${blk.badge}`}>
+                        {r.category_name}: {currency(r.total)}
+                      </span>
+                    ))
+                  )}
+                </div>
+              </div>
+            ))}
+          </div>
+        );
+      })()}
+
       {/* Accounts row */}
       {accounts.length > 0 && (
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
@@ -306,13 +431,21 @@ export default function Finance() {
 
       {/* Transactions table */}
       <div className="table-wrapper">
-        <div className="px-4 py-3 border-b border-gray-100 flex items-center justify-between bg-white">
+        <div className="px-4 py-3 border-b border-gray-100 flex flex-wrap items-center justify-between gap-2 bg-white">
           <h3 className="section-title">Transactions</h3>
-          <select className="input h-9 text-sm w-auto py-2 pr-8" value={typeFilter} onChange={e => setTypeFilter(e.target.value)}>
-            <option value="">All Types</option>
-            <option value="income">Income</option>
-            <option value="expense">Expense</option>
-          </select>
+          <div className="flex flex-wrap items-center gap-2">
+            <select className="input h-9 text-sm w-auto py-1 pr-8" value={serviceTypeFilter} onChange={e => setServiceTypeFilter(e.target.value)}>
+              <option value="">All Services</option>
+              <option value="sunday_service">Sunday Service</option>
+              <option value="midweek">Midweek Service</option>
+              <option value="special">Special Service</option>
+            </select>
+            <select className="input h-9 text-sm w-auto py-1 pr-8" value={typeFilter} onChange={e => setTypeFilter(e.target.value)}>
+              <option value="">All Types</option>
+              <option value="income">Income</option>
+              <option value="expense">Expense</option>
+            </select>
+          </div>
         </div>
         {txLoading ? (
           <div className="flex items-center justify-center py-10"><Loader2 size={24} className="animate-spin text-brand-500" /></div>
@@ -330,7 +463,23 @@ export default function Finance() {
                   <td className="text-sm text-gray-500 whitespace-nowrap">{format(new Date(tx.transaction_date), 'MMM d, yyyy')}</td>
                   <td>
                     <p className="font-medium text-gray-800">{tx.description || '—'}</p>
-                    <p className="text-xs text-gray-400">{tx.reference}</p>
+                    <div className="flex flex-wrap items-center gap-1.5 mt-0.5">
+                      <span className="text-xs text-gray-400">{tx.reference}</span>
+                      {(tx.service_type || tx.event_type) && (
+                        <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${(tx.service_type || tx.event_type) === 'sunday_service'
+                            ? 'bg-blue-50 text-blue-700'
+                            : (tx.service_type || tx.event_type) === 'midweek'
+                              ? 'bg-purple-50 text-purple-700'
+                              : 'bg-gray-100 text-gray-600'
+                          }`}>
+                          {(tx.service_type || tx.event_type) === 'sunday_service'
+                            ? 'Sunday Service'
+                            : (tx.service_type || tx.event_type) === 'midweek'
+                              ? 'Midweek Service'
+                              : 'Special Service'}
+                        </span>
+                      )}
+                    </div>
                   </td>
                   <td><span className="text-sm text-gray-600">{tx.category_name || '—'}</span></td>
                   <td className="text-sm text-gray-500">{tx.member_name || '—'}</td>
@@ -427,15 +576,176 @@ export default function Finance() {
               <label className="label">Payment Method</label>
               <select className="input" value={form.paymentMethod || ''} onChange={set('paymentMethod')}>
                 <option value="">Select method</option>
-                {['cash','transfer','card','cheque','ussd'].map(m => <option key={m} value={m} className="capitalize">{m}</option>)}
+                {['cash', 'transfer', 'card', 'cheque', 'ussd'].map(m => <option key={m} value={m} className="capitalize">{m}</option>)}
               </select>
             </div>
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div><label className="label">Transaction Date</label><input type="date" className="input" value={form.transactionDate || ''} onChange={set('transactionDate')} /></div>
+            <div>
+              <label className="label">Service Type (Optional)</label>
+              <select className="input" value={form.serviceType || ''} onChange={set('serviceType')}>
+                <option value="">General / Not service-specific</option>
+                <option value="sunday_service">Sunday Service</option>
+                <option value="midweek">Midweek Service</option>
+                <option value="special">Special Service</option>
+              </select>
+            </div>
           </div>
+          {accounts.length > 0 && (
+            <div>
+              <label className="label">Finance Account</label>
+              <select className="input" value={form.accountId || ''} onChange={set('accountId')}>
+                <option value="">Select account (optional)</option>
+                {accounts.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
+              </select>
+            </div>
+          )}
           <div><label className="label">Description</label><input className="input" placeholder="Describe this transaction…" value={form.description || ''} onChange={set('description')} /></div>
           <div><label className="label">Notes</label><textarea className="input min-h-[70px]" value={form.notes || ''} onChange={set('notes')} /></div>
+        </div>
+      </Modal>
+
+      {/* Sunday / Midweek Service Collection Modal */}
+      <Modal
+        open={modal === 'serviceCollection'}
+        onClose={() => setModal(null)}
+        title="Record Sunday / Midweek Service Collections"
+        size="lg"
+        footer={
+          <>
+            <button onClick={() => setModal(null)} className="btn-secondary">Cancel</button>
+            <button
+              onClick={handleSaveServiceCollection}
+              disabled={saving || svcTotal <= 0}
+              className="inline-flex items-center gap-1.5 px-5 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold shadow-sm transition-colors disabled:opacity-50"
+            >
+              {saving ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />}
+              Save Collection ({currency(svcTotal)})
+            </button>
+          </>
+        }
+      >
+        <div className="space-y-4">
+          <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900 flex items-start gap-2.5">
+            <Sparkles size={16} className="text-emerald-700 mt-0.5 flex-shrink-0" />
+            <span>
+              Record service offerings cleanly in one entry. Each non-zero line (<strong>Tithe</strong>, <strong>Offering</strong>, <strong>Seeds Sown</strong>, <strong>Donations</strong>, <strong>Thanksgiving</strong>) posts automatically into the church ledger under that service type.
+            </span>
+          </div>
+
+          <div>
+            <label className="label">Service Type *</label>
+            <div className="grid grid-cols-3 gap-2">
+              {[
+                { id: 'sunday_service', label: 'Sunday Service', active: 'bg-blue-600 text-white border-blue-600' },
+                { id: 'midweek', label: 'Midweek Service', active: 'bg-purple-600 text-white border-purple-600' },
+                { id: 'special', label: 'Special Program', active: 'bg-slate-800 text-white border-slate-800' },
+              ].map((opt) => (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() => setSvcForm((f) => ({ ...f, serviceType: opt.id }))}
+                  className={`py-2 px-3 rounded-lg border text-xs font-semibold transition-colors ${svcForm.serviceType === opt.id ? opt.active : 'bg-white text-gray-700 border-gray-200 hover:bg-gray-50'
+                    }`}
+                >
+                  {opt.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label className="label">Service Date *</label>
+              <input
+                type="date"
+                className="input"
+                value={svcForm.transactionDate}
+                onChange={(e) => setSvcForm((f) => ({ ...f, transactionDate: e.target.value }))}
+              />
+            </div>
+            <div>
+              <label className="label">Payment Method</label>
+              <select
+                className="input"
+                value={svcForm.paymentMethod}
+                onChange={(e) => setSvcForm((f) => ({ ...f, paymentMethod: e.target.value }))}
+              >
+                {['cash', 'transfer', 'card', 'cheque', 'ussd'].map((m) => (
+                  <option key={m} value={m} className="capitalize">{m}</option>
+                ))}
+              </select>
+            </div>
+            <div>
+              <label className="label">Deposit Account</label>
+              <select
+                className="input"
+                value={svcForm.accountId}
+                onChange={(e) => setSvcForm((f) => ({ ...f, accountId: e.target.value }))}
+              >
+                <option value="">General Ledger (Optional)</option>
+                {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
+              </select>
+            </div>
+          </div>
+
+          {serviceEvents.length > 0 && (
+            <div>
+              <label className="label">Link to Recorded Service Session (Optional)</label>
+              <select
+                className="input text-xs"
+                value={svcForm.eventId}
+                onChange={(e) => setSvcForm((f) => ({ ...f, eventId: e.target.value }))}
+              >
+                <option value="">None (record by date &amp; service type)</option>
+                {serviceEvents.map((ev) => (
+                  <option key={ev.id} value={ev.id}>
+                    {ev.title} ({ev.start_datetime ? format(new Date(ev.start_datetime), 'MMM d, yyyy') : ''})
+                  </option>
+                ))}
+              </select>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 pt-1">
+            {[
+              { key: 'tithe', label: 'Tithe' },
+              { key: 'offering', label: 'Offering' },
+              { key: 'seedsSown', label: 'Seeds Sown' },
+              { key: 'donations', label: 'Donations' },
+              { key: 'thanksgiving', label: 'Thanksgiving / Special Seed' },
+            ].map((field) => (
+              <div key={field.key}>
+                <label className="label">{field.label}</label>
+                <input
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  className="input font-semibold"
+                  placeholder="0.00"
+                  value={svcForm[field.key]}
+                  onChange={(e) => setSvcForm((f) => ({ ...f, [field.key]: e.target.value }))}
+                />
+              </div>
+            ))}
+            <div className="flex flex-col justify-end">
+              <div className="p-3 rounded-xl bg-slate-900 text-white flex items-center justify-between">
+                <span className="text-xs font-semibold text-slate-300 uppercase">Total Service Inflow</span>
+                <span className="text-lg font-extrabold font-display text-emerald-400">{currency(svcTotal)}</span>
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <label className="label">Count Sheet / Treasury Notes</label>
+            <textarea
+              className="input min-h-[65px]"
+              placeholder="e.g. Verified by Finance Team & Ushering Treasury Lead"
+              value={svcForm.notes}
+              onChange={(e) => setSvcForm((f) => ({ ...f, notes: e.target.value }))}
+            />
+          </div>
         </div>
       </Modal>
 

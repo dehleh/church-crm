@@ -2410,8 +2410,11 @@ export default function Settings() {
                       <option value="brevo">Brevo API (Primary Platform Provider — HTTPS Port 443)</option>
                       <option value="resend">Resend API (HTTPS Port 443)</option>
                       <option value="smtp">Custom SMTP (cPanel, Google Workspace, Zoho, Microsoft 365, Mailgun)</option>
-                      <option value="sendgrid">SendGrid API</option>
+                      <option value="sendgrid">SendGrid API (Twilio SendGrid)</option>
                     </select>
+                    <p className="text-xs text-gray-500 mt-1.5">
+                      Render, Railway, and similar platforms host the ChurchOS API; they are not email providers. For platform-wide delivery, set the backend provider and API key in your host’s environment settings. Each church can also use its own provider credentials here. Twilio email delivery uses SendGrid.
+                    </p>
                   </div>
 
                   {messaging.email?.provider === 'smtp' && (
@@ -2420,7 +2423,7 @@ export default function Settings() {
                       <div className="space-y-1">
                         <strong className="text-amber-950 block">Cloud Hosting Outbound Port Notice (Railway / Render / AWS):</strong>
                         <p className="text-amber-800 leading-relaxed">
-                          Cloud containers on Railway block all outbound raw socket ports (25, 465, 587) to prevent spam. If your SMTP server connection times out, switch to <strong>Brevo API</strong> (primary platform relay over HTTPS Port 443 with zero port blocks).
+                          Some managed hosts restrict outbound SMTP ports (25, 465, 587). If your SMTP server connection times out on Render, Railway, or another host, use an email API over HTTPS such as <strong>Brevo</strong>, <strong>Resend</strong>, or <strong>SendGrid</strong>.
                         </p>
                         <button
                           type="button"

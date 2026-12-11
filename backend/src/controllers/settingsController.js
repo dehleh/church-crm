@@ -6,13 +6,44 @@ const logger = require('../config/logger');
 const { sendEmail, verifyBrevoConnection, getEmailServiceStatus } = require('../services/emailService');
 const { sendSMS, sendWhatsApp } = require('../services/smsService');
 
+const MASKED_SECRET = '••••••••';
+const PAYMENT_SECRET_KEYS = ['paystackSecretKey', 'flutterwaveSecretKey', 'flutterwaveSecretHash'];
+
+// Provider credentials have dedicated endpoints that return masked values.
+// Keep the general church settings response safe for every authenticated role.
+const sanitizeChurchForClient = (church) => {
+  if (!church) return church;
+  const safe = { ...church };
+  if (safe.settings && typeof safe.settings === 'object') {
+    safe.settings = { ...safe.settings };
+    delete safe.settings.messaging;
+  }
+  if (safe.payment_settings && typeof safe.payment_settings === 'object') {
+    safe.payment_settings = { ...safe.payment_settings };
+    for (const key of PAYMENT_SECRET_KEYS) {
+      if (safe.payment_settings[key]) safe.payment_settings[key] = MASKED_SECRET;
+    }
+  }
+  return safe;
+};
+
+const preserveMaskedPaymentSecrets = (incoming, current) => {
+  const merged = { ...current, ...incoming };
+  for (const key of PAYMENT_SECRET_KEYS) {
+    if (typeof incoming?.[key] === 'string' && incoming[key].includes('••')) {
+      merged[key] = current?.[key] || '';
+    }
+  }
+  return merged;
+};
+
 const getChurchSettings = async (req, res) => {
   try {
     const { rows } = await query(
       'SELECT * FROM churches WHERE id = $1', [req.churchId]
     );
     if (!rows[0]) return res.status(404).json({ success: false, message: 'Church not found' });
-    return res.json({ success: true, data: rows[0] });
+    return res.json({ success: true, data: sanitizeChurchForClient(rows[0]) });
   } catch (err) { return res.status(500).json({ success: false, message: 'Server error' }); }
 };
 
@@ -37,7 +68,7 @@ const updateChurchSettings = async (req, res) => {
       const { rows: currentRows } = await query('SELECT payment_settings FROM churches WHERE id = $1', [req.churchId]);
       const currentPay = currentRows[0]?.payment_settings || {};
       const incoming = typeof paymentSettings === 'string' ? JSON.parse(paymentSettings) : paymentSettings;
-      finalPaymentSettings = JSON.stringify({ ...currentPay, ...incoming });
+      finalPaymentSettings = JSON.stringify(preserveMaskedPaymentSecrets(incoming, currentPay));
     }
 
     const cleanDomain = customDomain !== undefined
@@ -80,7 +111,7 @@ const updateChurchSettings = async (req, res) => {
         cleanDomain !== undefined ? cleanDomain : null,
       ]
     );
-    return res.json({ success: true, data: rows[0], message: 'Settings updated' });
+    return res.json({ success: true, data: sanitizeChurchForClient(rows[0]), message: 'Settings updated' });
   } catch (err) {
     logger.error('updateChurchSettings failed', { error: err.message });
     return res.status(500).json({ success: false, message: 'Server error' });
@@ -147,7 +178,16 @@ const getMessagingConfig = async (req, res) => {
     // Mask sensitive keys for the frontend
     const masked = {};
     const platformBrevoConfigured = Boolean(process.env.BREVO_API_KEY || process.env.BRAVO_API_KEY);
-    const defaultProvider = platformBrevoConfigured ? 'brevo' : 'smtp';
+    const envProvider = (process.env.EMAIL_PROVIDER || '').toLowerCase();
+    const defaultProvider = ['brevo', 'resend', 'sendgrid', 'smtp'].includes(envProvider)
+      ? envProvider
+      : platformBrevoConfigured ? 'brevo'
+        : process.env.RESEND_API_KEY ? 'resend'
+          : process.env.SENDGRID_API_KEY ? 'sendgrid' : 'smtp';
+    const platformEmailConfigured = defaultProvider === 'brevo' ? platformBrevoConfigured
+      : defaultProvider === 'resend' ? Boolean(process.env.RESEND_API_KEY)
+        : defaultProvider === 'sendgrid' ? Boolean(process.env.SENDGRID_API_KEY)
+          : Boolean(process.env.SMTP_HOST && process.env.SMTP_USER);
     if (messaging.email) {
       masked.email = {
         provider: messaging.email.provider || defaultProvider,
@@ -162,7 +202,7 @@ const getMessagingConfig = async (req, res) => {
         brevoApiKey: messaging.email.brevoApiKey ? '••••••••' : '',
         sendgridApiKey: messaging.email.sendgridApiKey ? '••••••••' : '',
         resendApiKey: messaging.email.resendApiKey ? '••••••••' : '',
-        enabled: messaging.email.enabled ?? platformBrevoConfigured,
+        enabled: messaging.email.enabled ?? platformEmailConfigured,
         platformBrevoConfigured,
       };
     } else {
@@ -179,7 +219,7 @@ const getMessagingConfig = async (req, res) => {
         brevoApiKey: '',
         sendgridApiKey: '',
         resendApiKey: '',
-        enabled: platformBrevoConfigured,
+        enabled: platformEmailConfigured,
         platformBrevoConfigured,
       };
     }

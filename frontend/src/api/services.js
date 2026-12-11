@@ -96,6 +96,7 @@ export const financeAPI = {
   summary: (params) => api.get('/finance/summary', { params }),
   transactions: (params) => api.get('/finance/transactions', { params }),
   createTransaction: (data) => api.post('/finance/transactions', data),
+  recordServiceCollection: (data) => api.post('/finance/service-collections', data),
   accounts: () => api.get('/finance/accounts'),
   createAccount: (data) => api.post('/finance/accounts', data),
   categories: () => api.get('/finance/categories'),

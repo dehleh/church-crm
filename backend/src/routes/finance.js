@@ -60,6 +60,11 @@ router.post('/transactions', authorize('admin', 'pastor', 'finance'), [
   body('paymentMethod').optional().isIn(['cash', 'transfer', 'card', 'cheque', 'ussd']),
 ], handleValidationErrors, c.createTransaction);
 
+router.post('/service-collections', authorize('admin', 'pastor', 'finance'), [
+  body('serviceType').optional().isIn(['sunday_service', 'midweek', 'special']),
+  body('paymentMethod').optional().isIn(['cash', 'transfer', 'card', 'cheque', 'ussd']),
+], handleValidationErrors, c.recordServiceCollection);
+
 /**
  * @swagger
  * /finance/accounts:

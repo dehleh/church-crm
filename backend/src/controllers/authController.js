@@ -83,7 +83,7 @@ const registerChurch = async (req, res) => {
       );
 
       // Create default giving categories
-      const defaultCategories = ['Tithe', 'Offering', 'Building Fund', 'Welfare', 'Missions'];
+      const defaultCategories = ['Tithe', 'Offering', 'Seeds Sown', 'Donations', 'Building Fund', 'Welfare', 'Missions'];
       for (const cat of defaultCategories) {
         await client.query(
           `INSERT INTO giving_categories (id, church_id, name) VALUES ($1, $2, $3)`,
