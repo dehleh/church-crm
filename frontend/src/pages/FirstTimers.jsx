@@ -213,6 +213,7 @@ export default function FirstTimers() {
       attendedHangout: Boolean(item.attended_hangout),
       doneKic: Boolean(item.done_kic),
       tribeName: item.tribe_name || '',
+      emailMarketingConsent: Boolean(item.email_marketing_consent),
     });
     setFormErrors({});
     setModal('edit');
@@ -272,7 +273,7 @@ export default function FirstTimers() {
           <button onClick={() => setShowImport(true)} className="btn-secondary flex items-center gap-1.5">
             <FileSpreadsheet size={16} /> Import CSV
           </button>
-          <button onClick={() => { setForm({ visitDate: format(new Date(), 'yyyy-MM-dd') }); setFormErrors({}); setModal('add'); }} className="btn-primary">
+          <button onClick={() => { setForm({ visitDate: format(new Date(), 'yyyy-MM-dd'), emailMarketingConsent: false }); setFormErrors({}); setModal('add'); }} className="btn-primary">
             <Plus size={16} /> Record Visitor
           </button>
         </div>
@@ -392,7 +393,7 @@ export default function FirstTimers() {
           <div className="text-center py-16">
             <UserPlus size={40} className="mx-auto text-gray-300 mb-3" />
             <p className="text-gray-500 font-medium">No first timers recorded</p>
-            <button onClick={() => { setForm({ visitDate: format(new Date(), 'yyyy-MM-dd') }); setFormErrors({}); setModal('add'); }} className="btn-primary mt-4 inline-flex"><Plus size={15} /> Record Visitor</button>
+            <button onClick={() => { setForm({ visitDate: format(new Date(), 'yyyy-MM-dd'), emailMarketingConsent: false }); setFormErrors({}); setModal('add'); }} className="btn-primary mt-4 inline-flex"><Plus size={15} /> Record Visitor</button>
           </div>
         ) : (
           <table className="crm-table">
@@ -763,6 +764,10 @@ export default function FirstTimers() {
               </span>
             </label>
           </div>
+          <label className="flex items-start gap-2.5 rounded-xl border border-blue-100 bg-blue-50/50 p-3 cursor-pointer text-xs text-gray-700">
+            <input type="checkbox" checked={Boolean(form.emailMarketingConsent)} onChange={e => setForm(f => ({ ...f, emailMarketingConsent: e.target.checked }))} className="mt-0.5 w-4 h-4 shrink-0" />
+            <span>Visitor agreed to receive church email announcements and updates. They can unsubscribe at any time.</span>
+          </label>
         </div>
       </Modal>
 

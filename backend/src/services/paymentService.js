@@ -2,6 +2,7 @@ const https = require('https');
 const crypto = require('crypto');
 const { v4: uuidv4 } = require('uuid');
 const logger = require('../config/logger');
+const { decryptSecret } = require('./credentialCrypto');
 
 const safeCompare = (a, b) => {
   if (typeof a !== 'string' || typeof b !== 'string') return false;
@@ -56,7 +57,7 @@ class PaymentService {
    */
   async initializePaystack({ email, amount, reference, callbackUrl, metadata = {}, churchSettings = {} }) {
     const secretKey =
-      churchSettings?.paystackSecretKey ||
+      decryptSecret(churchSettings?.paystackSecretKey) ||
       process.env.PAYSTACK_SECRET_KEY ||
       '';
 
@@ -114,7 +115,7 @@ class PaymentService {
    */
   async verifyPaystack(reference, churchSettings = {}) {
     const secretKey =
-      churchSettings?.paystackSecretKey ||
+      decryptSecret(churchSettings?.paystackSecretKey) ||
       process.env.PAYSTACK_SECRET_KEY ||
       '';
 
@@ -181,7 +182,7 @@ class PaymentService {
    */
   async initializeFlutterwave({ email, amount, currency = 'NGN', reference, callbackUrl, customerName, customerPhone, metadata = {}, churchSettings = {} }) {
     const secretKey =
-      churchSettings?.flutterwaveSecretKey ||
+      decryptSecret(churchSettings?.flutterwaveSecretKey) ||
       process.env.FLUTTERWAVE_SECRET_KEY ||
       '';
 
@@ -248,7 +249,7 @@ class PaymentService {
    */
   async verifyFlutterwave(reference, churchSettings = {}, transactionId = null) {
     const secretKey =
-      churchSettings?.flutterwaveSecretKey ||
+      decryptSecret(churchSettings?.flutterwaveSecretKey) ||
       process.env.FLUTTERWAVE_SECRET_KEY ||
       '';
 
@@ -311,9 +312,9 @@ class PaymentService {
    */
   verifyFlutterwaveSignature(reqSecretHash, churchSettings = {}) {
     const secretHash =
-      churchSettings?.flutterwaveSecretHash ||
+      decryptSecret(churchSettings?.flutterwaveSecretHash) ||
       process.env.FLUTTERWAVE_SECRET_HASH ||
-      churchSettings?.flutterwaveSecretKey ||
+      decryptSecret(churchSettings?.flutterwaveSecretKey) ||
       process.env.FLUTTERWAVE_SECRET_KEY;
     if (!secretHash || !reqSecretHash) return false;
     return safeCompare(String(reqSecretHash), String(secretHash));
@@ -335,7 +336,7 @@ class PaymentService {
     }
 
     const secretKey =
-      churchSettings?.paystackSecretKey ||
+      decryptSecret(churchSettings?.paystackSecretKey) ||
       process.env.PAYSTACK_SECRET_KEY ||
       '';
 
@@ -438,7 +439,7 @@ class PaymentService {
    */
   async listBanks(churchSettings = {}) {
     const secretKey =
-      churchSettings?.paystackSecretKey ||
+      decryptSecret(churchSettings?.paystackSecretKey) ||
       process.env.PAYSTACK_SECRET_KEY ||
       '';
 
@@ -471,7 +472,7 @@ class PaymentService {
    */
   async resolveAccount({ accountNumber, bankCode, churchSettings = {} }) {
     const secretKey =
-      churchSettings?.paystackSecretKey ||
+      decryptSecret(churchSettings?.paystackSecretKey) ||
       process.env.PAYSTACK_SECRET_KEY ||
       '';
 
@@ -507,7 +508,7 @@ class PaymentService {
    */
   async initiateDisbursement({ amount, accountNumber, bankCode, accountName, narration, reference, churchSettings = {} }) {
     const secretKey =
-      churchSettings?.paystackSecretKey ||
+      decryptSecret(churchSettings?.paystackSecretKey) ||
       process.env.PAYSTACK_SECRET_KEY ||
       '';
 

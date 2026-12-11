@@ -27,7 +27,7 @@ const syncBudgetSpend = async (client, { churchId, branchId = null, amount, tran
        AND status = 'active'
        AND start_date <= $3::date
        AND end_date >= $3::date
-       AND ($4::uuid IS NULL OR branch_id IS NULL OR branch_id = $4::uuid)`,
+       AND (branch_id IS NULL OR branch_id = $4::uuid)`,
     [numAmount, churchId, txDate, branchId]
   );
 };

@@ -76,6 +76,7 @@ router.post('/', authorize('admin', 'pastor', 'director', 'hod'), [
   body('email').optional({ values: 'null' }).isEmail().normalizeEmail(),
   body('phone').optional({ values: 'null' }).trim(),
   body('gender').optional().isIn(['male', 'female']),
+  body('emailMarketingConsent').optional().isBoolean(),
 ], handleValidationErrors, c.createMember);
 
 /**
@@ -110,6 +111,7 @@ router.put('/:id', authorize('admin', 'pastor', 'director', 'hod'), [
   body('lastName').optional().trim().escape(),
   body('email').optional({ values: 'null' }).isEmail().normalizeEmail(),
   body('gender').optional().isIn(['male', 'female']),
+  body('emailMarketingConsent').optional().isBoolean(),
 ], handleValidationErrors, c.updateMember);
 router.delete('/:id', authorize('admin', 'pastor'), c.deleteMember);
 

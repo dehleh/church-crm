@@ -1,6 +1,7 @@
 const nodemailer = require('nodemailer');
 const https = require('https');
 const logger = require('../config/logger');
+const { decryptSecretsDeep } = require('./credentialCrypto');
 
 const BREVO_API_URL = 'https://api.brevo.com/v3/smtp/email';
 const BREVO_ACCOUNT_URL = 'https://api.brevo.com/v3/account';
@@ -146,7 +147,7 @@ function getSmtpTransporter(cfg) {
  * Send transactional or batched email via Brevo API v3 with retries and per-recipient privacy.
  */
 async function sendBrevoEmail(
-  { fromEmail, fromName, replyTo, to, subject, html, text, tags },
+  { fromEmail, fromName, replyTo, to, subject, html, text, tags, headers },
   apiKey,
   { maxRetries = 3 } = {}
 ) {
@@ -178,6 +179,7 @@ async function sendBrevoEmail(
       textContent: plainText || subject,
       ...(replyTo ? { replyTo: { email: replyTo } } : {}),
       ...(Array.isArray(tags) && tags.length ? { tags } : {}),
+      ...(headers && Object.keys(headers).length ? { headers } : {}),
     };
 
     if (chunk.length === 1) {
@@ -296,13 +298,14 @@ async function verifyBrevoConnection(apiKey) {
 /**
  * Send email via Resend API directly.
  */
-async function sendResendEmail({ from, to, subject, html, text }, apiKey) {
+async function sendResendEmail({ from, to, subject, html, text, headers }, apiKey) {
   const payload = JSON.stringify({
     from,
     to: Array.isArray(to) ? to : [to],
     subject,
     html,
     text: text || htmlToPlainText(html),
+    ...(headers && Object.keys(headers).length ? { headers } : {}),
   });
 
   const res = await requestJson({
@@ -369,7 +372,7 @@ function resolveProvider(cfg = {}, { strictProvider = false } = {}) {
 }
 
 function getEmailServiceStatus(churchSettings) {
-  const cfg = churchSettings?.messaging?.email || churchSettings?.email || {};
+  const cfg = decryptSecretsDeep(churchSettings?.messaging?.email || churchSettings?.email || {});
   const resolution = resolveProvider(cfg);
   return {
     effectiveProvider: resolution.activeProvider,
@@ -387,8 +390,8 @@ function getEmailServiceStatus(churchSettings) {
  * @param {{ to: string | string[], subject: string, html: string, text?: string, replyTo?: string, fromEmail?: string, fromName?: string, tags?: string[], strictProvider?: boolean }} options
  * @param {object} [churchSettings] - messaging config or church settings JSONB
  */
-async function sendEmail({ to, subject, html, text, replyTo, fromEmail: optFromEmail, fromName: optFromName, tags, strictProvider = false }, churchSettings) {
-  const cfg = churchSettings?.messaging?.email || churchSettings?.email || {};
+async function sendEmail({ to, subject, html, text, replyTo, fromEmail: optFromEmail, fromName: optFromName, tags, headers, strictProvider = false }, churchSettings) {
+  const cfg = decryptSecretsDeep(churchSettings?.messaging?.email || churchSettings?.email || {});
   const fromEmail = optFromEmail || cfg.fromEmail || process.env.BREVO_FROM_EMAIL || process.env.EMAIL_FROM || process.env.SMTP_FROM || 'noreply@themobilemissionary.org';
   const fromName = optFromName || cfg.fromName || process.env.BREVO_FROM_NAME || process.env.EMAIL_FROM_NAME || 'ChurchOS';
   const effectiveReplyTo = replyTo || cfg.replyTo || process.env.BREVO_REPLY_TO || undefined;
@@ -432,6 +435,7 @@ async function sendEmail({ to, subject, html, text, replyTo, fromEmail: optFromE
         html,
         text,
         tags,
+        headers,
       },
       keyToUse
     );
@@ -470,7 +474,7 @@ async function sendEmail({ to, subject, html, text, replyTo, fromEmail: optFromE
     }
     try {
       const res = await sendResendEmail(
-        { from: formattedFrom, to: recipients, subject, html, text },
+        { from: formattedFrom, to: recipients, subject, html, text, headers },
         resendApiKey
       );
       logger.info('Email sent via Resend', { to: recipients.length, subject, messageId: res.messageId });
@@ -492,6 +496,7 @@ async function sendEmail({ to, subject, html, text, replyTo, fromEmail: optFromE
       to: recipients,
       from: formattedFrom,
       ...(effectiveReplyTo ? { replyTo: effectiveReplyTo } : {}),
+      ...(headers ? { headers } : {}),
       subject,
       html,
       text: text || htmlToPlainText(html),
@@ -543,6 +548,7 @@ async function sendEmail({ to, subject, html, text, replyTo, fromEmail: optFromE
           from: formattedFrom,
           to: recipients.join(', '),
           ...(effectiveReplyTo ? { replyTo: effectiveReplyTo } : {}),
+          ...(headers ? { headers } : {}),
           subject,
           html,
           text: text || htmlToPlainText(html),

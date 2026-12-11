@@ -161,7 +161,8 @@ const ALLOWED_MEMBER_FIELDS = [
   'has_children', 'children_count', 'teenagers_count', 'children_details',
   'is_worker', 'worker_unit', 'worker_role', 'fellowship_cell_id',
   'designation', 'leadership_title', 'assigned_pastor_id',
-  'family_id', 'spouse_id', 'spouse_name', 'spouse_phone', 'is_primary_family_contact', 'family_role'
+  'family_id', 'spouse_id', 'spouse_name', 'spouse_phone', 'is_primary_family_contact', 'family_role',
+  'email_marketing_consent'
 ];
 
 // PUT /api/members/:id
@@ -182,6 +183,10 @@ const updateMember = async (req, res) => {
       return res.status(400).json({ success: false, message: 'No editable fields provided' });
     }
 
+    if (Object.prototype.hasOwnProperty.call(validUpdates, 'email_marketing_consent')) {
+      fields.push('email_marketing_consent_at');
+      validUpdates.email_marketing_consent_at = new Date();
+    }
     const setClause = fields.map((f, i) => `${f} = $${i + 3}`).join(', ');
     const values = fields.map(f => validUpdates[f]);
 

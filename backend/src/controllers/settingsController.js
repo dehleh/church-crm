@@ -5,6 +5,7 @@ const bcrypt = require('bcryptjs');
 const logger = require('../config/logger');
 const { sendEmail, verifyBrevoConnection, getEmailServiceStatus } = require('../services/emailService');
 const { sendSMS, sendWhatsApp } = require('../services/smsService');
+const { encryptSecretsDeep, decryptSecretsDeep, decryptSecret } = require('../services/credentialCrypto');
 
 const MASKED_SECRET = '••••••••';
 const PAYMENT_SECRET_KEYS = ['paystackSecretKey', 'flutterwaveSecretKey', 'flutterwaveSecretHash'];
@@ -37,6 +38,13 @@ const preserveMaskedPaymentSecrets = (incoming, current) => {
   return merged;
 };
 
+const mergeMaskedCredentials = (stored, incoming) => {
+  const merged = { ...(stored || {}), ...(incoming || {}) };
+  for (const [key, value] of Object.entries(incoming || {})) {
+    if (typeof value === 'string' && value.includes('••')) merged[key] = stored?.[key] || '';
+  }
+  return merged;
+};
 const getChurchSettings = async (req, res) => {
   try {
     const { rows } = await query(
@@ -60,6 +68,7 @@ const updateChurchSettings = async (req, res) => {
       const { rows: currentRows } = await query('SELECT settings FROM churches WHERE id = $1', [req.churchId]);
       const currentSettings = currentRows[0]?.settings || {};
       const incoming = typeof settings === 'string' ? JSON.parse(settings) : settings;
+      delete incoming.messaging;
       finalSettings = JSON.stringify({ ...currentSettings, ...incoming });
     }
 
@@ -68,7 +77,7 @@ const updateChurchSettings = async (req, res) => {
       const { rows: currentRows } = await query('SELECT payment_settings FROM churches WHERE id = $1', [req.churchId]);
       const currentPay = currentRows[0]?.payment_settings || {};
       const incoming = typeof paymentSettings === 'string' ? JSON.parse(paymentSettings) : paymentSettings;
-      finalPaymentSettings = JSON.stringify(preserveMaskedPaymentSecrets(incoming, currentPay));
+      finalPaymentSettings = JSON.stringify(encryptSecretsDeep(preserveMaskedPaymentSecrets(incoming, currentPay), { required: true }));
     }
 
     const cleanDomain = customDomain !== undefined
@@ -174,7 +183,7 @@ const ALLOWED_MESSAGING_KEYS = [
 const getMessagingConfig = async (req, res) => {
   try {
     const { rows } = await query('SELECT settings FROM churches WHERE id = $1', [req.churchId]);
-    const messaging = rows[0]?.settings?.messaging || {};
+    const messaging = decryptSecretsDeep(rows[0]?.settings?.messaging || {});
     // Mask sensitive keys for the frontend
     const masked = {};
     const platformBrevoConfigured = Boolean(process.env.BREVO_API_KEY || process.env.BRAVO_API_KEY);
@@ -202,6 +211,8 @@ const getMessagingConfig = async (req, res) => {
         brevoApiKey: messaging.email.brevoApiKey ? '••••••••' : '',
         sendgridApiKey: messaging.email.sendgridApiKey ? '••••••••' : '',
         resendApiKey: messaging.email.resendApiKey ? '••••••••' : '',
+        sendgridWebhookPublicKey: messaging.email.sendgridWebhookPublicKey ? '••••••••' : '',
+        resendWebhookSecret: messaging.email.resendWebhookSecret ? '••••••••' : '',
         enabled: messaging.email.enabled ?? platformEmailConfigured,
         platformBrevoConfigured,
       };
@@ -219,6 +230,8 @@ const getMessagingConfig = async (req, res) => {
         brevoApiKey: '',
         sendgridApiKey: '',
         resendApiKey: '',
+        sendgridWebhookPublicKey: '',
+        resendWebhookSecret: '',
         enabled: platformEmailConfigured,
         platformBrevoConfigured,
       };
@@ -234,7 +247,7 @@ const getMessagingConfig = async (req, res) => {
         twilioPhone: messaging.sms.twilioPhone || '',
         customWebhookUrl: messaging.sms.customWebhookUrl || '',
         httpMethod: messaging.sms.httpMethod || 'POST',
-        customHeaders: messaging.sms.customHeaders || '',
+        customHeaders: messaging.sms.customHeaders ? '••••••••' : '',
         bodyTemplate: messaging.sms.bodyTemplate || '',
         senderId: messaging.sms.senderId || '',
         enabled: messaging.sms.enabled ?? false,
@@ -253,7 +266,7 @@ const getMessagingConfig = async (req, res) => {
         twilioAuthToken: messaging.whatsapp.twilioAuthToken ? '••••••••' : '',
         customWebhookUrl: messaging.whatsapp.customWebhookUrl || '',
         httpMethod: messaging.whatsapp.httpMethod || 'POST',
-        customHeaders: messaging.whatsapp.customHeaders || '',
+        customHeaders: messaging.whatsapp.customHeaders ? '••••••••' : '',
         bodyTemplate: messaging.whatsapp.bodyTemplate || '',
         enabled: messaging.whatsapp.enabled ?? false,
       };
@@ -305,6 +318,8 @@ const updateMessagingConfig = async (req, res) => {
         brevoApiKey: (email.brevoApiKey && !email.brevoApiKey.includes('••')) ? email.brevoApiKey : prev.brevoApiKey,
         sendgridApiKey: (email.sendgridApiKey && !email.sendgridApiKey.includes('••')) ? email.sendgridApiKey : prev.sendgridApiKey,
         resendApiKey: (email.resendApiKey && !email.resendApiKey.includes('••')) ? email.resendApiKey : prev.resendApiKey,
+        sendgridWebhookPublicKey: (email.sendgridWebhookPublicKey && !email.sendgridWebhookPublicKey.includes('••')) ? email.sendgridWebhookPublicKey : prev.sendgridWebhookPublicKey,
+        resendWebhookSecret: (email.resendWebhookSecret && !email.resendWebhookSecret.includes('••')) ? email.resendWebhookSecret : prev.resendWebhookSecret,
         enabled: email.enabled ?? prev.enabled ?? false,
       };
     } else {
@@ -322,7 +337,7 @@ const updateMessagingConfig = async (req, res) => {
         twilioPhone: sms.twilioPhone ?? prev.twilioPhone,
         customWebhookUrl: sms.customWebhookUrl ?? prev.customWebhookUrl,
         httpMethod: sms.httpMethod ?? prev.httpMethod,
-        customHeaders: sms.customHeaders ?? prev.customHeaders,
+        customHeaders: (sms.customHeaders && !sms.customHeaders.includes('••')) ? sms.customHeaders : prev.customHeaders,
         bodyTemplate: sms.bodyTemplate ?? prev.bodyTemplate,
         senderId: sms.senderId ?? prev.senderId,
         enabled: sms.enabled ?? prev.enabled ?? false,
@@ -342,7 +357,7 @@ const updateMessagingConfig = async (req, res) => {
         twilioAuthToken: (whatsapp.twilioAuthToken && !whatsapp.twilioAuthToken.includes('••')) ? whatsapp.twilioAuthToken : prev.twilioAuthToken,
         customWebhookUrl: whatsapp.customWebhookUrl ?? prev.customWebhookUrl,
         httpMethod: whatsapp.httpMethod ?? prev.httpMethod,
-        customHeaders: whatsapp.customHeaders ?? prev.customHeaders,
+        customHeaders: (whatsapp.customHeaders && !whatsapp.customHeaders.includes('••')) ? whatsapp.customHeaders : prev.customHeaders,
         bodyTemplate: whatsapp.bodyTemplate ?? prev.bodyTemplate,
         enabled: whatsapp.enabled ?? prev.enabled ?? false,
       };
@@ -350,7 +365,7 @@ const updateMessagingConfig = async (req, res) => {
       newMessaging.whatsapp = currentMessaging.whatsapp || {};
     }
 
-    const updatedSettings = { ...currentSettings, messaging: newMessaging };
+    const updatedSettings = { ...currentSettings, messaging: encryptSecretsDeep(newMessaging, { required: true }) };
     await query(
       'UPDATE churches SET settings = $2, updated_at = NOW() WHERE id = $1',
       [req.churchId, JSON.stringify(updatedSettings)]
@@ -358,6 +373,7 @@ const updateMessagingConfig = async (req, res) => {
     return res.json({ success: true, message: 'Messaging settings saved' });
   } catch (err) {
     logger.error('updateMessagingConfig error', { error: err.message });
+    if (err.message?.includes('CREDENTIAL_ENCRYPTION_KEY')) return res.status(503).json({ success: false, message: err.message });
     return res.status(500).json({ success: false, message: 'Server error' });
   }
 };
@@ -369,7 +385,8 @@ const testMessaging = async (req, res) => {
   try {
     const { rows } = await query('SELECT settings, name FROM churches WHERE id = $1', [req.churchId]);
     const churchFullSettings = rows[0]?.settings || {};
-    const storedEmail = churchFullSettings?.messaging?.email || {};
+    const storedMessaging = decryptSecretsDeep(churchFullSettings?.messaging || {});
+    const storedEmail = storedMessaging.email || {};
     const incomingEmail = channel === 'email' && config ? {
       ...config,
       smtpPass: (config.smtpPass && !config.smtpPass.includes('••')) ? config.smtpPass : storedEmail.smtpPass,
@@ -381,17 +398,17 @@ const testMessaging = async (req, res) => {
     const churchSettings = {
       ...churchFullSettings,
       messaging: {
-        ...(churchFullSettings?.messaging || {}),
-        ...(config ? { [channel]: channel === 'email' ? incomingEmail : { ...(churchFullSettings?.messaging?.[channel] || {}), ...config } } : {})
+        ...storedMessaging,
+        ...(config ? { [channel]: channel === 'email' ? incomingEmail : mergeMaskedCredentials(storedMessaging[channel], config) } : {})
       },
       email: incomingEmail,
       sms: {
-        ...(churchFullSettings?.messaging?.sms || {}),
-        ...(channel === 'sms' && config ? config : {})
+        ...(storedMessaging.sms || {}),
+        ...(channel === 'sms' && config ? mergeMaskedCredentials(storedMessaging.sms, config) : {})
       },
       whatsapp: {
-        ...(churchFullSettings?.messaging?.whatsapp || {}),
-        ...(channel === 'whatsapp' && config ? config : {})
+        ...(storedMessaging.whatsapp || {}),
+        ...(channel === 'whatsapp' && config ? mergeMaskedCredentials(storedMessaging.whatsapp, config) : {})
       },
     };
     const churchName = rows[0]?.name || 'ChurchOS';
@@ -501,7 +518,7 @@ const getEmailStatus = async (req, res) => {
     const { rows } = await query('SELECT settings FROM churches WHERE id = $1', [req.churchId]);
     const churchSettings = rows[0]?.settings || {};
     const status = getEmailServiceStatus(churchSettings);
-    const churchKey = churchSettings?.messaging?.email?.brevoApiKey;
+    const churchKey = decryptSecret(churchSettings?.messaging?.email?.brevoApiKey);
     const brevoHealth = (status.effectiveProvider === 'brevo' || status.platformBrevoConfigured || status.churchBrevoConfigured)
       ? await verifyBrevoConnection(churchKey)
       : { connected: false, error: 'Brevo not configured' };

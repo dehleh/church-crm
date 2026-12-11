@@ -449,6 +449,10 @@ function MemberForm({ form, setForm, branches = [], departments = [], fellowship
           </span>
         </label>
       </div>
+      <label className="flex items-start gap-2.5 rounded-xl border border-blue-100 bg-blue-50/50 p-3 cursor-pointer text-xs text-gray-700">
+        <input type="checkbox" checked={Boolean(form.emailMarketingConsent)} onChange={e => setForm(f => ({ ...f, emailMarketingConsent: e.target.checked }))} className="mt-0.5 w-4 h-4 shrink-0" />
+        <span>Member agreed to receive church email announcements and updates. They can unsubscribe at any time.</span>
+      </label>
     </div>
   );
 }
@@ -610,6 +614,7 @@ export default function Members() {
       designation: 'member',
       leadershipTitle: '',
       assignedPastorId: '',
+      emailMarketingConsent: false,
     });
     setFormErrors({});
     setModal('add');
@@ -618,6 +623,7 @@ export default function Members() {
   const openEdit = (m) => {
     setForm({
       ...m,
+      emailMarketingConsent: Boolean(m.email_marketing_consent),
       firstName: m.first_name,
       lastName: m.last_name,
       dateOfBirth: m.date_of_birth ? String(m.date_of_birth).slice(0, 10) : '',

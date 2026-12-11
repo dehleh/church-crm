@@ -118,10 +118,10 @@ const convertToMember = async (req, res) => {
 
     const { rows: memberRows } = await client.query(
       `INSERT INTO members (id, church_id, branch_id, member_number, first_name, last_name,
-        email, phone, gender, date_of_birth, address, join_date)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,CURRENT_DATE) RETURNING *`,
+        email, phone, gender, date_of_birth, address, join_date, email_marketing_consent, email_marketing_consent_at)
+       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,CURRENT_DATE,$12,CASE WHEN $12 THEN NOW() ELSE NULL END) RETURNING *`,
       [memberId, req.churchId, ft.branch_id, memberNumber, ft.first_name, ft.last_name,
-        ft.email, ft.phone, ft.gender, ft.date_of_birth, ft.address]
+        ft.email, ft.phone, ft.gender, ft.date_of_birth, ft.address, Boolean(ft.email_marketing_consent)]
     );
 
     await client.query(
@@ -219,7 +219,7 @@ const updateFirstTimer = async (req, res) => {
     bornAgainStatus, born_again_status,
     attendedHangout, attended_hangout,
     doneKic, done_kic,
-    tribeName, tribe_name
+    tribeName, tribe_name, emailMarketingConsent
   } = req.body;
   try {
     const effectiveBranchId = req.branchId ? req.branchId : (branchId || null);
@@ -234,7 +234,8 @@ const updateFirstTimer = async (req, res) => {
       bornAgainStatus || born_again_status || null,
       finalHangout,
       finalKic,
-      tribeName || tribe_name || null
+      tribeName || tribe_name || null,
+      emailMarketingConsent === undefined ? null : (emailMarketingConsent === true || emailMarketingConsent === 'true')
     ];
     let branchWhere = '';
     if (req.branchId) {
@@ -264,6 +265,8 @@ const updateFirstTimer = async (req, res) => {
         attended_hangout = COALESCE($20, attended_hangout),
         done_kic = COALESCE($21, done_kic),
         tribe_name = COALESCE($22, tribe_name),
+        email_marketing_consent = COALESCE($23, email_marketing_consent),
+        email_marketing_consent_at = CASE WHEN $23 IS NULL THEN email_marketing_consent_at ELSE NOW() END,
         updated_at = NOW()
        WHERE id = $1 AND church_id = $2${branchWhere} RETURNING *`,
       params

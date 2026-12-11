@@ -35,6 +35,7 @@ export default function PublicFirstTimerForm() {
     serviceAspectEnjoyed: 'The Message',
     bornAgainStatus: 'Yes',
     consentGiven: false,
+    emailMarketingConsent: false,
   });
 
   useEffect(() => {
@@ -367,6 +368,11 @@ export default function PublicFirstTimerForm() {
                   </span>
                 </label>
               </div>
+
+              <label className="flex items-start gap-2.5 rounded-xl border border-blue-100 bg-blue-50/50 p-4 cursor-pointer text-xs text-gray-700">
+                <input type="checkbox" checked={Boolean(form.emailMarketingConsent)} onChange={(e) => setForm(prev => ({ ...prev, emailMarketingConsent: e.target.checked }))} className="mt-0.5 w-4 h-4 shrink-0" />
+                <span>I agree to receive church email announcements and updates. I can unsubscribe at any time.</span>
+              </label>
 
               <button type="submit" disabled={submitting} className="btn-primary w-full justify-center inline-flex items-center gap-2 py-3">
                 {submitting ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}

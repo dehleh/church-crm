@@ -4,6 +4,38 @@ const logger = require('../config/logger');
 const { resolveWriteBranchId, applyBranchFilter } = require('../utils/branchScope');
 const { syncBudgetSpend } = require('../utils/budgetSync');
 
+const writeFinanceAudit = async (client, req, action, resourceId, oldValues = null, newValues = null) => {
+  await client.query(
+    `INSERT INTO audit_logs (church_id, user_id, action, resource_type, resource_id, old_values, new_values, ip_address, user_agent)
+     VALUES ($1,$2,$3,'transaction',$4,$5::jsonb,$6::jsonb,$7,$8)`,
+    [req.churchId, req.user.id, action, resourceId, oldValues ? JSON.stringify(oldValues) : null,
+      newValues ? JSON.stringify(newValues) : null, req.ip || null, req.headers?.['user-agent'] || null]
+  );
+};
+const validateFinanceReferences = async (client, { churchId, branchId, accountId, categoryId, memberId, eventId, budgetId }) => {
+  if (branchId) {
+    const { rows } = await client.query('SELECT id FROM branches WHERE id = $1 AND church_id = $2', [branchId, churchId]);
+    if (!rows[0]) return { valid: false, status: 400, message: 'Branch does not belong to this church' };
+  }
+  const refs = [
+    ['finance_accounts', accountId, 'Finance account', true],
+    ['giving_categories', categoryId, 'Giving category', true],
+    ['members', memberId, 'Member', true],
+    ['events', eventId, 'Event', true],
+    ['budgets', budgetId, 'Budget', true],
+  ];
+  for (const [table, id, label, branchScoped] of refs) {
+    if (!id) continue;
+    const branchColumn = branchScoped ? ', branch_id' : '';
+    const { rows } = await client.query(`SELECT id${branchColumn} FROM ${table} WHERE id = $1 AND church_id = $2`, [id, churchId]);
+    if (!rows[0]) return { valid: false, status: 400, message: `${label} does not belong to this church` };
+    if (branchScoped && rows[0].branch_id && rows[0].branch_id !== (branchId || null)) {
+      return { valid: false, status: 403, message: `${label} is outside your branch` };
+    }
+  }
+  return { valid: true };
+};
+
 // GET /api/finance/transactions
 const getTransactions = async (req, res) => {
   const { page = 1, limit = 20, type, categoryId, memberId, startDate, endDate, branchId, serviceType, eventId } = req.query;
@@ -81,23 +113,34 @@ const createTransaction = async (req, res) => {
   try {
     await client.query('BEGIN');
 
+    const referenceCheck = await validateFinanceReferences(client, {
+      churchId: req.churchId, branchId: finalBranchId, accountId, categoryId, memberId, eventId, budgetId,
+    });
+    if (!referenceCheck.valid) {
+      await client.query('ROLLBACK');
+      return res.status(referenceCheck.status).json({ success: false, message: referenceCheck.message });
+    }
+
+    const { rows: churchRows } = await client.query('SELECT settings FROM churches WHERE id = $1', [req.churchId]);
+    const approvalRequired = churchRows[0]?.settings?.finance?.requireApproval === true;
+    const initialStatus = approvalRequired ? 'pending' : 'completed';
     const id = uuidv4();
-    const reference = `TXN-${Date.now()}`;
+    const reference = `TXN-${uuidv4()}`;
     const { rows } = await client.query(
       `INSERT INTO transactions (
         id, church_id, branch_id, account_id, category_id, member_id,
         transaction_type, amount, description, reference, payment_method,
-        transaction_date, event_id, service_type, recorded_by, notes
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16) RETURNING *`,
+        transaction_date, event_id, service_type, budget_id, recorded_by, notes, status
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18) RETURNING *`,
       [
         id, req.churchId, finalBranchId, accountId || null, categoryId || null, memberId || null,
         transactionType, amount, description || null, reference, paymentMethod || null,
-        effectiveDate, eventId || null, serviceType || null, req.user.id, notes || null
+        effectiveDate, eventId || null, serviceType || null, budgetId || null, req.user.id, notes || null, initialStatus
       ]
     );
 
     // Update account balance atomically
-    if (accountId) {
+    if (accountId && initialStatus === 'completed') {
       const numAmount = parseFloat(amount);
       const balanceChange = transactionType === 'income' ? numAmount : -numAmount;
       const accRes = await client.query(
@@ -110,7 +153,7 @@ const createTransaction = async (req, res) => {
       }
     }
 
-    if (transactionType === 'expense') {
+    if (transactionType === 'expense' && initialStatus === 'completed') {
       await syncBudgetSpend(client, {
         churchId: req.churchId,
         branchId: finalBranchId,
@@ -120,6 +163,7 @@ const createTransaction = async (req, res) => {
       });
     }
 
+    await writeFinanceAudit(client, req, 'transaction.created', id, null, { transactionType, amount, status: initialStatus, reference });
     await client.query('COMMIT');
     return res.status(201).json({ success: true, data: rows[0] });
   } catch (err) {
@@ -163,6 +207,7 @@ const getFinanceSummary = async (req, res) => {
          FROM transactions t
          JOIN giving_categories gc ON gc.id = t.category_id
          WHERE t.church_id = $1${req.branchId ? ' AND t.branch_id = $2' : ''} AND t.transaction_type = 'income'
+           AND t.status = 'completed'
            AND t.transaction_date >= NOW() - $${intervalParamIdx}::interval
          GROUP BY gc.name ORDER BY total DESC`,
         summaryParams
@@ -186,7 +231,7 @@ const getFinanceSummary = async (req, res) => {
         `SELECT DATE_TRUNC('month', transaction_date) as month,
                 SUM(amount) FILTER (WHERE transaction_type = 'income') as income,
                 SUM(amount) FILTER (WHERE transaction_type = 'expense') as expense
-         FROM transactions WHERE church_id = $1${txBranchCond} AND transaction_date >= NOW() - INTERVAL '12 months'
+         FROM transactions WHERE church_id = $1${txBranchCond} AND status = 'completed' AND transaction_date >= NOW() - INTERVAL '12 months'
          GROUP BY month ORDER BY month ASC`,
         branchParams
       ),
@@ -353,10 +398,24 @@ const recordServiceCollection = async (req, res) => {
   try {
     await client.query('BEGIN');
 
+    const referenceCheck = await validateFinanceReferences(client, {
+      churchId: req.churchId, branchId: finalBranchId, accountId, eventId,
+    });
+    if (!referenceCheck.valid) {
+      await client.query('ROLLBACK');
+      return res.status(referenceCheck.status).json({ success: false, message: referenceCheck.message });
+    }
+
+    const { rows: churchRows } = await client.query('SELECT settings FROM churches WHERE id = $1', [req.churchId]);
+    const approvalRequired = churchRows[0]?.settings?.finance?.requireApproval === true;
+    const initialStatus = approvalRequired ? 'pending' : 'completed';
+
     // Load active giving categories once to avoid redundant queries
     const catRes = await client.query(
-      `SELECT id, name FROM giving_categories WHERE church_id = $1 AND is_active = true`,
-      [req.churchId]
+      `SELECT id, name FROM giving_categories
+       WHERE church_id = $1 AND is_active = true AND (branch_id IS NULL OR branch_id = $2)
+       ORDER BY CASE WHEN branch_id = $2 THEN 0 ELSE 1 END`,
+      [req.churchId, finalBranchId]
     );
     const catMap = new Map((catRes.rows || []).map((c) => [c.name.toLowerCase(), c.id]));
 
@@ -384,8 +443,8 @@ const recordServiceCollection = async (req, res) => {
         `INSERT INTO transactions (
           id, church_id, branch_id, account_id, category_id,
           transaction_type, amount, description, reference, payment_method,
-          transaction_date, event_id, service_type, recorded_by, notes
-        ) VALUES ($1,$2,$3,$4,$5,'income',$6,$7,$8,$9,$10,$11,$12,$13,$14) RETURNING *`,
+          transaction_date, event_id, service_type, recorded_by, notes, status
+        ) VALUES ($1,$2,$3,$4,$5,'income',$6,$7,$8,$9,$10,$11,$12,$13,$14,$15) RETURNING *`,
         [
           txId,
           req.churchId,
@@ -401,13 +460,14 @@ const recordServiceCollection = async (req, res) => {
           serviceType,
           req.user.id,
           line.notes,
+          initialStatus,
         ]
       );
       if (rows[0]) created.push(rows[0]);
       totalCollected += line.amount;
     }
 
-    if (accountId && totalCollected > 0) {
+    if (accountId && totalCollected > 0 && initialStatus === 'completed') {
       const accRes = await client.query(
         `UPDATE finance_accounts SET balance = balance + $1 WHERE id = $2 AND church_id = $3 RETURNING id`,
         [totalCollected, accountId, req.churchId]
@@ -418,6 +478,7 @@ const recordServiceCollection = async (req, res) => {
       }
     }
 
+    await writeFinanceAudit(client, req, 'service_collection.created', created[0]?.id || null, null, { count: created.length, totalAmount: totalCollected, serviceType, status: initialStatus, eventId });
     await client.query('COMMIT');
     return res.status(201).json({
       success: true,
@@ -435,4 +496,136 @@ const recordServiceCollection = async (req, res) => {
   }
 };
 
-module.exports = { getTransactions, createTransaction, recordServiceCollection, getFinanceSummary, getAccounts, createAccount, getCategories, createCategory };
+const getFinanceControls = async (req, res) => {
+  try {
+    const { rows } = await query('SELECT settings FROM churches WHERE id = $1', [req.churchId]);
+    return res.json({ success: true, data: { requireApproval: rows[0]?.settings?.finance?.requireApproval === true } });
+  } catch (err) {
+    logger.error('getFinanceControls failed', { error: err.message });
+    return res.status(500).json({ success: false, message: 'Failed to load finance controls' });
+  }
+};
+
+const updateFinanceControls = async (req, res) => {
+  const client = await getClient();
+  try {
+    await client.query('BEGIN');
+    const { rows } = await client.query('SELECT settings FROM churches WHERE id = $1 FOR UPDATE', [req.churchId]);
+    const settings = rows[0]?.settings || {};
+    const next = { ...settings, finance: { ...(settings.finance || {}), requireApproval: Boolean(req.body.requireApproval) } };
+    await client.query('UPDATE churches SET settings = $2, updated_at = NOW() WHERE id = $1', [req.churchId, JSON.stringify(next)]);
+    await writeFinanceAudit(client, req, 'finance.approval_policy.updated', null, null, { requireApproval: next.finance.requireApproval });
+    await client.query('COMMIT');
+    return res.json({ success: true, data: { requireApproval: next.finance.requireApproval } });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    logger.error('updateFinanceControls failed', { error: err.message });
+    return res.status(500).json({ success: false, message: 'Failed to update finance controls' });
+  } finally {
+    client.release();
+  }
+};
+
+const approveTransaction = async (req, res) => {
+  const client = await getClient();
+  try {
+    await client.query('BEGIN');
+    const { rows } = await client.query(
+      'SELECT * FROM transactions WHERE id = $1 AND church_id = $2 FOR UPDATE', [req.params.id, req.churchId]
+    );
+    const tx = rows[0];
+    if (!tx) { await client.query('ROLLBACK'); return res.status(404).json({ success: false, message: 'Transaction not found' }); }
+    if (req.branchId && tx.branch_id !== req.branchId) {
+      await client.query('ROLLBACK');
+      return res.status(403).json({ success: false, message: 'Transaction is outside your branch' });
+    }
+    if (tx.status !== 'pending') { await client.query('ROLLBACK'); return res.status(409).json({ success: false, message: 'Only pending transactions can be approved' }); }
+    if (tx.recorded_by === req.user.id) { await client.query('ROLLBACK'); return res.status(403).json({ success: false, message: 'A different authorized user must approve this transaction' }); }
+
+    await client.query(
+      "UPDATE transactions SET status = 'completed', approved_by = $2, approved_at = NOW(), updated_at = NOW() WHERE id = $1",
+      [tx.id, req.user.id]
+    );
+    if (tx.account_id) {
+      const balanceChange = tx.transaction_type === 'income' ? Number(tx.amount) : -Number(tx.amount);
+      await client.query('UPDATE finance_accounts SET balance = balance + $1 WHERE id = $2 AND church_id = $3', [balanceChange, tx.account_id, req.churchId]);
+    }
+    if (tx.transaction_type === 'expense') {
+      await syncBudgetSpend(client, { churchId: req.churchId, branchId: tx.branch_id, amount: tx.amount, transactionDate: tx.transaction_date, budgetId: tx.budget_id });
+    }
+    await writeFinanceAudit(client, req, 'transaction.approved', tx.id, { status: tx.status }, { status: 'completed', amount: tx.amount });
+    await client.query('COMMIT');
+    return res.json({ success: true, message: 'Transaction approved' });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    logger.error('approveTransaction failed', { error: err.message, id: req.params.id });
+    return res.status(500).json({ success: false, message: 'Failed to approve transaction' });
+  } finally {
+    client.release();
+  }
+};
+
+const reverseTransaction = async (req, res) => {
+  const reason = String(req.body.reason || '').trim();
+  if (reason.length < 8 || reason.length > 500) return res.status(400).json({ success: false, message: 'Enter a reversal reason between 8 and 500 characters' });
+  const client = await getClient();
+  try {
+    await client.query('BEGIN');
+    const { rows } = await client.query(
+      'SELECT * FROM transactions WHERE id = $1 AND church_id = $2 FOR UPDATE', [req.params.id, req.churchId]
+    );
+    const tx = rows[0];
+    if (!tx) { await client.query('ROLLBACK'); return res.status(404).json({ success: false, message: 'Transaction not found' }); }
+    if (req.branchId && tx.branch_id !== req.branchId) {
+      await client.query('ROLLBACK');
+      return res.status(403).json({ success: false, message: 'Transaction is outside your branch' });
+    }
+    if (tx.status !== 'completed' || tx.reversal_of || !['income', 'expense'].includes(tx.transaction_type)) {
+      await client.query('ROLLBACK');
+      return res.status(409).json({ success: false, message: 'Only completed income or expense transactions can be reversed' });
+    }
+
+    const reversalId = uuidv4();
+    const reversalType = tx.transaction_type === 'income' ? 'expense' : 'income';
+    const reference = `REV-${uuidv4()}`;
+    await client.query(
+      `INSERT INTO transactions (
+        id, church_id, branch_id, account_id, category_id, member_id,
+        transaction_type, amount, description, reference, payment_method, transaction_date,
+        event_id, service_type, budget_id, recorded_by, notes, status, reversal_of, reversal_reason
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,'completed',$18,$19)`,
+      [reversalId, tx.church_id, tx.branch_id, tx.account_id, tx.category_id, tx.member_id,
+        reversalType, tx.amount, `Reversal: ${tx.description || tx.reference}`, reference, tx.payment_method,
+        new Date().toISOString().slice(0, 10), tx.event_id, tx.service_type, tx.budget_id,
+        req.user.id, reason, tx.id, reason]
+    );
+    await client.query(
+      "UPDATE transactions SET status = 'reversed', reversed_by = $2, reversed_at = NOW(), reversal_reason = $3, updated_at = NOW() WHERE id = $1",
+      [tx.id, req.user.id, reason]
+    );
+    if (tx.account_id) {
+      const balanceChange = tx.transaction_type === 'income' ? -Number(tx.amount) : Number(tx.amount);
+      await client.query('UPDATE finance_accounts SET balance = balance + $1 WHERE id = $2 AND church_id = $3', [balanceChange, tx.account_id, req.churchId]);
+    }
+    if (tx.transaction_type === 'expense') {
+      const txDate = new Date(tx.transaction_date).toISOString().slice(0, 10);
+      await client.query(
+        `UPDATE budgets SET spent_amount = GREATEST(COALESCE(spent_amount, 0) - $1, 0), updated_at = NOW()
+         WHERE church_id = $2 AND status = 'active' AND start_date <= $3::date AND end_date >= $3::date
+           AND (branch_id IS NULL OR branch_id = $4::uuid)
+           AND ($5::uuid IS NULL OR id = $5::uuid)`,
+        [tx.amount, req.churchId, txDate, tx.branch_id, tx.budget_id]
+      );
+    }
+    await writeFinanceAudit(client, req, 'transaction.reversed', tx.id, { status: tx.status, amount: tx.amount }, { status: 'reversed', reversalId, reason });
+    await client.query('COMMIT');
+    return res.status(201).json({ success: true, data: { reversalId, reference }, message: 'Reversal recorded in the ledger' });
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {});
+    logger.error('reverseTransaction failed', { error: err.message, id: req.params.id });
+    return res.status(500).json({ success: false, message: 'Failed to reverse transaction' });
+  } finally {
+    client.release();
+  }
+};
+module.exports = { getTransactions, createTransaction, recordServiceCollection, getFinanceSummary, getAccounts, createAccount, getCategories, createCategory, getFinanceControls, updateFinanceControls, approveTransaction, reverseTransaction };

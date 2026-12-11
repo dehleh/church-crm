@@ -16,12 +16,14 @@ router.post('/', authorize('admin', 'pastor', 'director', 'hod'), [
   body('gender').notEmpty().isIn(['male', 'female']),
   body('visitDate').notEmpty(),
   body('howDidYouHear').notEmpty().trim(),
+  body('emailMarketingConsent').optional().isBoolean(),
 ], handleValidationErrors, c.createFirstTimer);
 router.put('/:id', authorize('head_pastor', 'pastor', 'director', 'hod'), [
   body('firstName').optional().notEmpty().trim().escape(),
   body('lastName').optional().notEmpty().trim().escape(),
   body('phone').optional().trim(),
   body('email').optional({ values: 'null' }).isEmail().normalizeEmail(),
+  body('emailMarketingConsent').optional().isBoolean(),
 ], handleValidationErrors, c.updateFirstTimer);
 router.patch('/:id/follow-up', authorize('head_pastor', 'pastor', 'director', 'hod'), [
   body('status').notEmpty().trim(),

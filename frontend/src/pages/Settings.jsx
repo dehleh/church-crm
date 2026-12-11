@@ -2500,6 +2500,11 @@ export default function Settings() {
                         <label className="label">Resend API Key *</label>
                         <input type="password" className="input font-mono text-sm" placeholder="re_xxxxxxxxxxxx" value={messaging.email?.resendApiKey || ''} onChange={setM('email', 'resendApiKey')} />
                       </div>
+                      <div>
+                        <label className="label">Resend Webhook Signing Secret</label>
+                        <input type="password" className="input font-mono text-sm" placeholder={messaging.email?.resendWebhookSecret ? 'Saved securely' : 'whsec_…'} value={messaging.email?.resendWebhookSecret || ''} onChange={setM('email', 'resendWebhookSecret')} />
+                        <p className="text-xs text-gray-500 mt-1">Set the webhook URL to <code>/api/email-webhooks/{user?.churchId}/resend</code> and save Resend’s signing secret here.</p>
+                      </div>
                     </div>
                   )}
 
@@ -2509,6 +2514,11 @@ export default function Settings() {
                         <label className="label">SendGrid API Key *</label>
                         <input type="password" className="input font-mono text-sm" placeholder="SG.xxxxxxxxxx" value={messaging.email?.sendgridApiKey || ''} onChange={setM('email', 'sendgridApiKey')} />
                         <p className="text-xs text-gray-400 mt-1">Get your API key from <a href="https://app.sendgrid.com/settings/api_keys" target="_blank" rel="noopener noreferrer" className="text-brand-600 hover:underline">SendGrid Dashboard</a></p>
+                      </div>
+                      <div>
+                        <label className="label">Signed Event Webhook Public Key</label>
+                        <textarea className="input font-mono text-xs min-h-24" placeholder={messaging.email?.sendgridWebhookPublicKey ? 'Saved securely' : '-----BEGIN PUBLIC KEY-----'} value={messaging.email?.sendgridWebhookPublicKey || ''} onChange={setM('email', 'sendgridWebhookPublicKey')} />
+                        <p className="text-xs text-gray-500 mt-1">Set the webhook URL to <code>/api/email-webhooks/{user?.churchId}/sendgrid</code>. Enable SendGrid signed event webhooks and paste the public key here.</p>
                       </div>
                     </div>
                   )}

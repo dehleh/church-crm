@@ -58,6 +58,9 @@ describe('Sunday & Midweek Service Income Collections', () => {
   it('records Tithe, Offering, Seeds Sown, and Donations for Sunday service and credits account balance', async () => {
     mockClient.query
       .mockResolvedValueOnce({ rows: [] }) // BEGIN
+      .mockResolvedValueOnce({ rows: [{ id: 'acc-1', branch_id: null }] }) // validate finance account ownership
+      .mockResolvedValueOnce({ rows: [{ id: 'ev-sun-1', branch_id: null }] }) // validate event ownership
+      .mockResolvedValueOnce({ rows: [{ settings: {} }] }) // approval policy
       .mockResolvedValueOnce({
         rows: [
           { id: 'cat-tithe', name: 'Tithe' },
@@ -71,6 +74,7 @@ describe('Sunday & Midweek Service Income Collections', () => {
       .mockResolvedValueOnce({ rows: [{ id: 'cat-don' }] }) // insert category Donations
       .mockResolvedValueOnce({ rows: [{ id: 'tx-4', amount: 25000 }] }) // insert Donations
       .mockResolvedValueOnce({ rows: [{ id: 'acc-1' }] }) // UPDATE finance_accounts
+      .mockResolvedValueOnce({ rows: [] }) // finance audit log
       .mockResolvedValueOnce({ rows: [] }); // COMMIT
 
     const { req, res } = mockReqRes({

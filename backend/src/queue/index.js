@@ -87,6 +87,7 @@ const enqueue = async (name, payload, opts = {}) => {
 
   if (backend === 'bullmq' && queue) {
     const job = await queue.add(name, payload, {
+      jobId: opts.jobId,
       removeOnComplete: { age: 3600, count: 1000 },
       removeOnFail: { age: 24 * 3600 },
       attempts: opts.attempts || 1,

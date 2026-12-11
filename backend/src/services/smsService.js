@@ -1,4 +1,5 @@
 const logger = require('../config/logger');
+const { decryptSecretsDeep } = require('./credentialCrypto');
 const https = require('https');
 const http = require('http');
 const url = require('url');
@@ -251,7 +252,7 @@ async function sendSMS(options, churchSettings) {
   const { to, body, message } = options || {};
   const msgBody = String(body ?? message ?? '');
   const effectiveSettings = churchSettings || options?.churchSettings;
-  const cfg = effectiveSettings?.messaging?.sms || effectiveSettings?.sms || {};
+  const cfg = decryptSecretsDeep(effectiveSettings?.messaging?.sms || effectiveSettings?.sms || {});
   const rawNumbers = Array.isArray(to) ? to : [to];
   const numbers = rawNumbers.map(n => normalizePhoneNumber(n)).filter(Boolean);
 
@@ -328,7 +329,7 @@ async function sendWhatsApp(options, churchSettings) {
   const { to, body, message, mediaUrl } = options || {};
   const msgBody = String(body ?? message ?? '');
   const effectiveSettings = churchSettings || options?.churchSettings;
-  const cfg = effectiveSettings?.messaging?.whatsapp || effectiveSettings?.whatsapp || effectiveSettings?.messaging?.sms || effectiveSettings?.sms || {};
+  const cfg = decryptSecretsDeep(effectiveSettings?.messaging?.whatsapp || effectiveSettings?.whatsapp || effectiveSettings?.messaging?.sms || effectiveSettings?.sms || {});
   const rawNumbers = Array.isArray(to) ? to : [to];
   const numbers = rawNumbers.map(n => normalizePhoneNumber(n)).filter(Boolean);
 

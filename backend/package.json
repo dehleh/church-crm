@@ -11,7 +11,9 @@
     "test": "jest --setupFiles ./tests/setup.js",
     "test:watch": "jest --watch --setupFiles ./tests/setup.js",
     "test:coverage": "jest --coverage --setupFiles ./tests/setup.js",
-    "promote:superadmin": "node src/scripts/promoteSuperAdmin.js"
+    "promote:superadmin": "node src/scripts/promoteSuperAdmin.js",
+    "encrypt:provider-credentials": "node src/scripts/encryptProviderCredentials.js",
+    "rotate:provider-credentials": "node src/scripts/rotateProviderCredentials.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.1141.0",

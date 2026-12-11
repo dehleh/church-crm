@@ -15,7 +15,7 @@ import { format } from 'date-fns';
 
 const CHANNEL_ICON = { email: Mail, sms: Phone, whatsapp: Phone, push: Bell, in_app: Bell };
 const CHANNEL_BADGE = { email: 'badge-blue', sms: 'badge-green', whatsapp: 'badge-green', push: 'badge-purple', in_app: 'badge-gray' };
-const STATUS_BADGE = { draft: 'badge-gray', scheduled: 'badge-yellow', sent: 'badge-green', failed: 'badge-red' };
+const STATUS_BADGE = { draft: 'badge-gray', scheduled: 'badge-yellow', queued: 'badge-blue', sending: 'badge-blue', accepted: 'badge-blue', delivered: 'badge-green', sent: 'badge-green', failed: 'badge-red', bounce: 'badge-red', bounced: 'badge-red', dropped: 'badge-red', complained: 'badge-red', spamreport: 'badge-red', suppressed: 'badge-red' };
 
 const AUDIENCE_OPTIONS = [
   { value: 'all',               label: 'All Active Members' },
@@ -60,6 +60,8 @@ export default function Communications() {
   const [loading, setLoading] = useState(true);
   const [modal, setModal] = useState(null);
   const [selected, setSelected] = useState(null);
+  const [deliveryRows, setDeliveryRows] = useState([]);
+  const [loadingDeliveries, setLoadingDeliveries] = useState(false);
   const [form, setForm] = useState({});
   const [saving, setSaving] = useState(false);
   const [statusFilter, setStatusFilter] = useState('');
@@ -100,6 +102,7 @@ export default function Communications() {
         communicationsAPI.stats(),
       ]);
       setItems(res.data.data);
+      setSelected((current) => current ? (res.data.data.find((item) => item.id === current.id) || current) : current);
       setStats(statsRes.data.data);
     } catch {
       toast.error('Failed to load communications');
@@ -132,6 +135,29 @@ export default function Communications() {
     }
   }, [activeTab, fetchBroadcasts, fetchPastoralAppointments]);
 
+  useEffect(() => {
+    if (activeTab !== 'broadcasts') return;
+    const inFlight = items.some((item) => ['queued', 'sending'].includes(item.status));
+    const emailResultsPending = items.some((item) => item.channel === 'email' && ['sent', 'failed'].includes(item.status));
+    if (!inFlight && !emailResultsPending) return;
+    const timer = setInterval(fetchBroadcasts, inFlight ? 5000 : 60000);
+    return () => clearInterval(timer);
+  }, [activeTab, items, fetchBroadcasts]);
+
+  useEffect(() => {
+    if (modal !== 'preview' || !selected?.id) { setDeliveryRows([]); return; }
+    let cancelled = false;
+    const loadDeliveries = () => communicationsAPI.deliveries(selected.id)
+      .then((res) => { if (!cancelled) setDeliveryRows(res.data.data || []); })
+      .catch(() => { if (!cancelled) setDeliveryRows([]); })
+      .finally(() => { if (!cancelled) setLoadingDeliveries(false); });
+    setLoadingDeliveries(true);
+    loadDeliveries();
+    const pollMs = ['queued', 'sending'].includes(selected.status) ? 3000
+      : selected.channel === 'email' && ['sent', 'failed'].includes(selected.status) ? 15000 : null;
+    const timer = pollMs ? setInterval(loadDeliveries, pollMs) : null;
+    return () => { cancelled = true; if (timer) clearInterval(timer); };
+  }, [modal, selected?.id, selected?.status, selected?.sent_count, selected?.failed_count]);
   // Load lookups once
   useEffect(() => {
     (async () => {
@@ -161,12 +187,12 @@ export default function Communications() {
     if (audience === 'designation' && !filter.designation) { setAudiencePreview(null); return; }
     let cancelled = false;
     setPreviewLoading(true);
-    communicationsAPI.previewAudience({ audience, audienceFilter: filter })
+    communicationsAPI.previewAudience({ audience, audienceFilter: filter, channel: form.channel })
       .then(res => { if (!cancelled) setAudiencePreview(res.data.data); })
       .catch(() => { if (!cancelled) setAudiencePreview(null); })
       .finally(() => { if (!cancelled) setPreviewLoading(false); });
     return () => { cancelled = true; };
-  }, [modal, form.audience, form.audienceFilter]);
+  }, [modal, form.audience, form.audienceFilter, form.channel]);
 
   const set = k => e => setForm(f => ({ ...f, [k]: e.target.value }));
 
@@ -475,11 +501,15 @@ export default function Communications() {
                             <span className={`badge capitalize ${STATUS_BADGE[item.status] || 'badge-gray'}`}>{item.status}</span>
                           )}
                         </td>
-                        <td className="text-sm text-gray-600">{item.sent_count > 0 ? `${item.sent_count.toLocaleString()} recipients` : '—'}</td>
+                        <td className="text-sm text-gray-600">
+                          {item.total_count > 0
+                            ? `${Number(item.sent_count || 0).toLocaleString()}/${Number(item.total_count).toLocaleString()} delivered${item.failed_count > 0 ? ` · ${Number(item.failed_count).toLocaleString()} failed` : ''}`
+                            : '—'}
+                        </td>
                         <td className="text-sm text-gray-500 whitespace-nowrap">{format(new Date(item.created_at), 'MMM d, yyyy')}</td>
                         <td onClick={e => e.stopPropagation()}>
                           <div className="flex items-center gap-1">
-                            {(item.status === 'draft' || item.status === 'scheduled') && (
+                            {(item.status === 'draft' || item.status === 'scheduled' || item.status === 'failed') && (
                               <>
                                 <button onClick={() => handleSend(item.id)} className="p-1.5 rounded hover:bg-brand-50 text-gray-400 hover:text-brand-600 transition-colors" title={item.status === 'scheduled' ? 'Send immediately now' : 'Send now'}>
                                   <Send size={14} />
@@ -853,7 +883,7 @@ export default function Communications() {
             ) : audiencePreview ? (
               <span>
                 <strong>{audiencePreview.total.toLocaleString()}</strong> recipient{audiencePreview.total === 1 ? '' : 's'}
-                {form.channel === 'email' && <> · {audiencePreview.reachable.email} have email</>}
+                {form.channel === 'email' && <> · {audiencePreview.reachable.email} opted in with email</>}
                 {(form.channel === 'sms' || form.channel === 'whatsapp') && <> · {audiencePreview.reachable.phone} have phone</>}
               </span>
             ) : (
@@ -1099,9 +1129,9 @@ export default function Communications() {
         footer={
           <>
             <button onClick={() => setModal(null)} className="btn-secondary">Close</button>
-            {(selected?.status === 'draft' || selected?.status === 'scheduled') && (
+            {(selected?.status === 'draft' || selected?.status === 'scheduled' || selected?.status === 'failed') && (
               <button onClick={() => { handleSend(selected.id); setModal(null); }} className="btn-primary">
-                <Send size={14} /> Send Now
+                <Send size={14} /> {selected.status === 'failed' ? 'Retry Failed Deliveries' : 'Send Now'}
               </button>
             )}
           </>
@@ -1131,6 +1161,17 @@ export default function Communications() {
               {selected.body}
             </div>
             {selected.created_by_name && <p className="text-xs text-gray-400">Created by {selected.created_by_name}</p>}
+            <div className="border-t border-gray-100 pt-3">
+              <h4 className="text-xs font-semibold text-gray-700 mb-2">Recipient delivery results</h4>
+              {loadingDeliveries ? <p className="text-xs text-gray-500">Loading results…</p> : deliveryRows.length === 0 ? <p className="text-xs text-gray-500">No delivery attempts recorded yet.</p> : (
+                <div className="max-h-48 overflow-y-auto divide-y divide-gray-100">
+                  {deliveryRows.map((row) => <div key={row.recipient_id} className="py-2 flex items-center justify-between gap-3 text-xs">
+                    <span className="truncate text-gray-700">{row.recipient_name}</span>
+                    <span className="flex items-center gap-2 shrink-0"><span className={`badge capitalize ${STATUS_BADGE[row.status] || 'badge-gray'}`}>{row.provider_status || row.status}</span>{row.error && <span className="text-red-600 max-w-48 truncate" title={row.error}>{row.error}</span>}</span>
+                  </div>)}
+                </div>
+              )}
+            </div>
           </div>
         )}
       </Modal>

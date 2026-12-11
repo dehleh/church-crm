@@ -199,6 +199,8 @@ app.use('/api/devotionals', require('./routes/devotionals'));
 app.use('/api/giving', require('./routes/giving'));
 app.use('/api/campaigns', require('./routes/campaigns'));
 app.use('/api/auth/2fa', require('./routes/twoFactor'));
+app.use('/api/email-preferences', require('./routes/emailPreferences'));
+app.use('/api/email-webhooks', require('./routes/emailWebhooks'));
 app.use('/api/subscription', require('./routes/subscription'));
 app.use('/api/service-plans', require('./routes/servicePlans'));
 app.use('/api/child-check-in', require('./routes/childCheckIn'));
@@ -210,9 +212,11 @@ app.use('/api/notifications', require('./routes/notifications'));
 
 // Initialize background job queue (BullMQ if REDIS_URL set, in-process otherwise).
 // Importing csvImportController here also registers the CSV processors.
-const { initQueue } = require('./queue');
+const jobQueue = require('./queue');
+const { processCommunicationJob, requeuePendingCommunicationJobs } = require('./services/communicationDeliveryService');
 require('./controllers/csvImportController');
-initQueue();
+jobQueue.registerProcessor('send-communication', processCommunicationJob);
+jobQueue.initQueue();
 
 // Initialize automated broadcast and event reminder scheduler
 const { initScheduler, stopScheduler } = require('./services/schedulerService');
@@ -275,6 +279,11 @@ if (process.env.NODE_ENV !== 'test' && !process.env.VERCEL) {
       process.exit(1);
     }
 
+    await requeuePendingCommunicationJobs().catch((err) => logger.error('Unable to resume queued communications', { error: err.message }));
+    const communicationRecoveryTimer = setInterval(() => {
+      requeuePendingCommunicationJobs().catch((err) => logger.error('Communication recovery scan failed', { error: err.message }));
+    }, 60000);
+
     initScheduler();
 
     const server = app.listen(PORT, () => {
@@ -287,9 +296,11 @@ if (process.env.NODE_ENV !== 'test' && !process.env.VERCEL) {
     const shutdown = async (signal) => {
       logger.info(`${signal} received — shutting down gracefully`);
       stopScheduler();
+      clearInterval(communicationRecoveryTimer);
       server.close(async () => {
         logger.info('HTTP server closed');
         try {
+          await jobQueue.shutdown();
           await pool.end();
           logger.info('Database pool closed');
         } catch (err) {

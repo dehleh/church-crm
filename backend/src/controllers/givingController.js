@@ -1,6 +1,7 @@
 const { query, getClient } = require('../config/database');
 const { v4: uuidv4 } = require('uuid');
 const paymentService = require('../services/paymentService');
+const { decryptSecret } = require('../services/credentialCrypto');
 const { logChurchAudit } = require('../services/auditService');
 const { sendWhatsApp, sendSMS } = require('../services/smsService');
 const { sendEmail } = require('../services/emailService');
@@ -651,7 +652,7 @@ const handleGivingWebhook = async (req, res) => {
       givingTx = rows[0] || null;
     }
 
-    const churchPaystackKey = account?.payment_settings?.paystackSecretKey || givingTx?.payment_settings?.paystackSecretKey;
+    const churchPaystackKey = decryptSecret(account?.payment_settings?.paystackSecretKey) || decryptSecret(givingTx?.payment_settings?.paystackSecretKey);
     const isPaystackValid =
       paymentService.verifyPaystackSignature(rawBody, paystackSignature) ||
       (churchPaystackKey ? paymentService.verifyPaystackSignature(rawBody, paystackSignature, churchPaystackKey) : false);

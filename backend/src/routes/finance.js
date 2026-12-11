@@ -2,11 +2,20 @@
 const express = require('express');
 const router = express.Router();
 const c = require('../controllers/financeController');
-const { authenticate, authorize } = require('../middleware/auth');
+const { authenticate, authorize, rejectBranchScoped } = require('../middleware/auth');
 const { body } = require('express-validator');
 const { handleValidationErrors } = require('../middleware/errorHandler');
 
 router.use(authenticate);
+
+router.get('/controls', authorize('admin', 'pastor', 'finance'), c.getFinanceControls);
+router.put('/controls', authorize('admin', 'pastor'), rejectBranchScoped, [
+  body('requireApproval').isBoolean(),
+], handleValidationErrors, c.updateFinanceControls);
+router.post('/transactions/:id/approve', authorize('admin', 'pastor'), c.approveTransaction);
+router.post('/transactions/:id/reverse', authorize('admin', 'pastor'), [
+  body('reason').isString().trim().isLength({ min: 8, max: 500 }),
+], handleValidationErrors, c.reverseTransaction);
 
 /**
  * @swagger

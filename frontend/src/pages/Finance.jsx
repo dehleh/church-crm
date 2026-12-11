@@ -30,6 +30,10 @@ export default function Finance() {
   const [txLoading, setTxLoading] = useState(false);
   const [pagination, setPagination] = useState({ total: 0, page: 1, totalPages: 1 });
   const [typeFilter, setTypeFilter] = useState('');
+  const [financeControls, setFinanceControls] = useState({ requireApproval: false });
+  const [savingControls, setSavingControls] = useState(false);
+  const [reverseTarget, setReverseTarget] = useState(null);
+  const [reverseReason, setReverseReason] = useState('');
   const [serviceTypeFilter, setServiceTypeFilter] = useState('');
   const [modal, setModal] = useState(null);
   const [form, setForm] = useState({});
@@ -196,7 +200,7 @@ export default function Finance() {
         notes: svcForm.notes || '',
         items,
       });
-      toast.success(res.data?.message || 'Service collection recorded!');
+      toast.success(res.data?.data?.[0]?.status === 'pending' ? 'Service collection submitted for approval.' : (res.data?.message || 'Service collection recorded!'));
       setModal(null);
       fetchSummary();
       fetchTransactions(1);
@@ -207,6 +211,51 @@ export default function Finance() {
     }
   };
 
+  const canApproveFinance = ['admin', 'church_admin', 'head_pastor', 'senior_pastor', 'pastor', 'branch_pastor'].includes(user?.role) || user?.is_super_admin;
+  const canManageFinanceControls = ['admin', 'church_admin', 'head_pastor', 'senior_pastor'].includes(user?.role) || user?.is_super_admin;
+
+  useEffect(() => {
+    financeAPI.controls().then((res) => setFinanceControls(res.data?.data || { requireApproval: false })).catch(() => {});
+  }, []);
+
+  const handleToggleApprovalPolicy = async () => {
+    const next = !financeControls.requireApproval;
+    setSavingControls(true);
+    try {
+      const res = await financeAPI.updateControls({ requireApproval: next });
+      setFinanceControls(res.data.data);
+      toast.success(next ? 'New transactions now require a second-person approval.' : 'New transactions will post immediately.');
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Could not update approval policy');
+    } finally {
+      setSavingControls(false);
+    }
+  };
+
+  const handleApproveTransaction = async (tx) => {
+    try {
+      await financeAPI.approveTransaction(tx.id);
+      toast.success('Transaction approved and posted to account balances.');
+      fetchSummary();
+      fetchTransactions(pagination.page);
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Could not approve transaction');
+    }
+  };
+
+  const handleReverseTransaction = async () => {
+    if (!reverseTarget) return;
+    try {
+      await financeAPI.reverseTransaction(reverseTarget.id, { reason: reverseReason });
+      toast.success('Reversal recorded in the ledger.');
+      setReverseTarget(null);
+      setReverseReason('');
+      fetchSummary();
+      fetchTransactions(pagination.page);
+    } catch (err) {
+      toast.error(err.response?.data?.message || 'Could not reverse transaction');
+    }
+  };
   const CustomTooltip = ({ active, payload, label }) => {
     if (!active || !payload?.length) return null;
     return (
@@ -248,7 +297,13 @@ export default function Finance() {
             <option value="month">This Month</option>
             <option value="year">This Year</option>
           </select>
-          <button
+          {canManageFinanceControls && (
+            <button type="button" onClick={handleToggleApprovalPolicy} disabled={savingControls}
+              className={`h-9 px-3 rounded-xl border text-xs font-semibold transition-colors ${financeControls.requireApproval ? 'border-amber-300 bg-amber-50 text-amber-800' : 'border-gray-200 bg-white text-gray-600 hover:bg-gray-50'}`}
+              title="Requires a different authorized user to approve each new transaction before it posts">
+              {savingControls ? 'Saving…' : `Second-person approval: ${financeControls.requireApproval ? 'On' : 'Off'}`}
+            </button>
+          )}          <button
             onClick={() => {
               setShowStatementModal(true);
               fetchMembersList();
@@ -456,7 +511,7 @@ export default function Finance() {
           </div>
         ) : (
           <table className="crm-table">
-            <thead><tr><th>Date</th><th>Description</th><th>Category</th><th>Member</th><th>Method</th><th>Type</th><th>Amount</th></tr></thead>
+            <thead><tr><th>Date</th><th>Description</th><th>Category</th><th>Member</th><th>Method</th><th>Type</th><th>Amount</th><th>Status</th><th>Actions</th></tr></thead>
             <tbody>
               {transactions.map(tx => (
                 <tr key={tx.id}>
@@ -492,6 +547,12 @@ export default function Finance() {
                   </td>
                   <td className={`font-bold text-sm ${tx.transaction_type === 'income' ? 'text-emerald-600' : 'text-red-500'}`}>
                     {tx.transaction_type === 'expense' ? '-' : '+'}{currency(tx.amount)}
+                  </td>                  <td><span className={`badge capitalize ${tx.status === 'completed' ? 'badge-green' : tx.status === 'pending' ? 'badge-yellow' : tx.status === 'reversed' ? 'badge-red' : 'badge-gray'}`}>{tx.status || 'completed'}</span></td>
+                  <td onClick={(e) => e.stopPropagation()}>
+                    <div className="flex items-center gap-1">
+                      {tx.status === 'pending' && canApproveFinance && <button type="button" onClick={() => handleApproveTransaction(tx)} className="px-2 py-1 rounded text-xs font-semibold text-emerald-700 bg-emerald-50 hover:bg-emerald-100">Approve</button>}
+                      {tx.status === 'completed' && canApproveFinance && !tx.reversal_of && <button type="button" onClick={() => { setReverseTarget(tx); setReverseReason(''); }} className="px-2 py-1 rounded text-xs font-semibold text-red-700 bg-red-50 hover:bg-red-100">Reverse</button>}
+                    </div>
                   </td>
                 </tr>
               ))}
@@ -749,6 +810,14 @@ export default function Finance() {
         </div>
       </Modal>
 
+      <Modal open={Boolean(reverseTarget)} onClose={() => setReverseTarget(null)} title="Reverse transaction" size="sm"
+        footer={<><button onClick={() => setReverseTarget(null)} className="btn-secondary">Cancel</button><button onClick={handleReverseTransaction} disabled={saving || reverseReason.trim().length < 8} className="btn-primary bg-red-600 hover:bg-red-700">Record reversal</button></>}>
+        <div className="space-y-3">
+          <p className="text-sm text-gray-600">This adds an opposite ledger entry and keeps the original transaction in the audit trail. Account balances and applicable budgets will be adjusted.</p>
+          <label className="label">Reason for reversal *</label>
+          <textarea className="input min-h-[100px]" maxLength={500} value={reverseReason} onChange={(e) => setReverseReason(e.target.value)} placeholder="Explain why this transaction is being reversed (at least 8 characters)" />
+        </div>
+      </Modal>
       <CsvImportModal
         open={showImport}
         onClose={() => setShowImport(false)}

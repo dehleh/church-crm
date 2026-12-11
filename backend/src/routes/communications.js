@@ -72,8 +72,9 @@ router.post('/', authorize('admin', 'pastor', 'director', 'hod'), [
 // Preview audience size before sending
 router.post('/preview-audience', async (req, res) => {
   try {
-    const { audience, audienceFilter } = req.body || {};
-    const recipients = await c.resolveAudience(req.churchId, audience || 'all', audienceFilter || {});
+    const { audience, audienceFilter, channel } = req.body || {};
+    let recipients = await c.resolveAudience(req.churchId, audience || 'all', audienceFilter || {});
+    if (channel === 'email') recipients = await c.getEligibleEmailRecipients(req.churchId, recipients.filter((r) => r.email));
     const reachable = {
       email: recipients.filter(r => r.email).length,
       phone: recipients.filter(r => r.phone).length,
@@ -96,6 +97,7 @@ router.post('/preview-audience', async (req, res) => {
  *       200: { description: Message sent }
  */
 router.post('/:id/send', authorize('admin', 'head_pastor', 'pastor', 'director', 'hod'), c.sendCommunication);
+router.get('/:id/deliveries', authorize('admin', 'head_pastor', 'pastor', 'director', 'hod'), c.getCommunicationDeliveries);
 
 /**
  * @swagger
