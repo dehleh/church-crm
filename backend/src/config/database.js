@@ -7,13 +7,28 @@ const isProduction = process.env.NODE_ENV === 'production';
 const dbSslCa = process.env.DB_CA_CERT || process.env.DATABASE_CA_CERT;
 const sslRejectUnauthorized = process.env.DB_SSL_REJECT_UNAUTHORIZED !== 'false' || Boolean(dbSslCa);
 
+function connectionStringWithExplicitSsl(rawConnectionString) {
+  if (!rawConnectionString) return rawConnectionString;
+  try {
+    const databaseUrl = new URL(rawConnectionString);
+    // node-postgres replaces the ssl object when SSL parameters are present in
+    // the URL. Strip them so the CA and verification policy below are applied.
+    for (const parameter of ['sslmode', 'sslrootcert', 'sslcert', 'sslkey']) {
+      databaseUrl.searchParams.delete(parameter);
+    }
+    return databaseUrl.toString();
+  } catch {
+    return rawConnectionString;
+  }
+}
+
 if (isProduction && process.env.DATABASE_URL && (process.env.DB_SSL === 'false' || !sslRejectUnauthorized)) {
   logger.warn('PostgreSQL transport security is disabled or its certificate is not verified. Configure TLS certificate verification for production.');
 }
 
 const poolConfig = process.env.DATABASE_URL
   ? {
-      connectionString: process.env.DATABASE_URL,
+      connectionString: connectionStringWithExplicitSsl(process.env.DATABASE_URL),
       ssl: process.env.DB_SSL === 'false'
         ? false
         : {
