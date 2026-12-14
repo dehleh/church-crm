@@ -4,7 +4,15 @@ require('dotenv').config();
 
 // Support Railway's DATABASE_URL or individual env vars
 const isProduction = process.env.NODE_ENV === 'production';
-const dbSslCa = process.env.DB_CA_CERT || process.env.DATABASE_CA_CERT;
+const encodedDbSslCa = process.env.DB_CA_CERT_BASE64;
+const configuredDbSslCa = encodedDbSslCa
+  ? Buffer.from(encodedDbSslCa, 'base64').toString('utf8')
+  : process.env.DB_CA_CERT || process.env.DATABASE_CA_CERT;
+// Railway variables are commonly pasted with literal \n sequences. Convert
+// those to real PEM line breaks before handing the certificate to Node TLS.
+const dbSslCa = configuredDbSslCa
+  ? configuredDbSslCa.replace(/\\r?\\n/g, '\n').replace(/\r\n/g, '\n').trim()
+  : undefined;
 const sslRejectUnauthorized = process.env.DB_SSL_REJECT_UNAUTHORIZED !== 'false' || Boolean(dbSslCa);
 
 function connectionStringWithExplicitSsl(rawConnectionString) {
