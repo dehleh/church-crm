@@ -905,6 +905,12 @@ async function runSchedulerTick() {
     } catch (seqErr) {
       logger.warn('Error in first-timer sequence queue job', { error: seqErr.message });
     }
+    try {
+      const { processDataRetention } = require('./dataRetentionService');
+      await processDataRetention();
+    } catch (retentionErr) {
+      logger.warn('Data retention processing failed', { error: retentionErr.message });
+    }
   } catch (err) {
     logger.error('Scheduler tick error', { error: err.message });
   } finally {

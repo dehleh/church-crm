@@ -52,6 +52,9 @@ const PublicEventCheckIn = lazy(() => import('./pages/PublicEventCheckIn'));
 const PublicGiving = lazy(() => import('./pages/PublicGiving'));
 const GivingCampaigns = lazy(() => import('./pages/GivingCampaigns'));
 const PrivacyPolicy = lazy(() => import('./pages/PrivacyPolicy'));
+const Onboarding = lazy(() => import('./pages/Onboarding'));
+const DataManagement = lazy(() => import('./pages/DataManagement'));
+const Reconciliation = lazy(() => import('./pages/Reconciliation'));
 
 const MemberLogin = lazy(() => import('./pages/portal/MemberLogin'));
 const MemberSetPassword = lazy(() => import('./pages/portal/MemberSetPassword'));
@@ -200,6 +203,7 @@ export default function App() {
             <Route path="devotionals" element={<RoleRoute allowedRoles={['admin', 'pastor', 'director', 'hod']}><L><DailyDevotionals /></L></RoleRoute>} />
             <Route path="discipleship" element={<RoleRoute allowedRoles={['admin', 'pastor', 'director', 'hod']}><L><Discipleship /></L></RoleRoute>} />
             <Route path="finance" element={<RoleRoute allowedRoles={['admin', 'pastor', 'finance']}><L><Finance /></L></RoleRoute>} />
+            <Route path="finance/reconciliation" element={<RoleRoute allowedRoles={['admin', 'pastor', 'finance']}><L><Reconciliation /></L></RoleRoute>} />
             <Route path="giving-campaigns" element={<RoleRoute allowedRoles={['admin', 'pastor', 'finance']}><L><GivingCampaigns /></L></RoleRoute>} />
             <Route path="budgets" element={<RoleRoute allowedRoles={['admin', 'pastor', 'director', 'hod', 'finance']}><L><Budgets /></L></RoleRoute>} />
             <Route path="departments" element={<RoleRoute allowedRoles={['admin', 'pastor', 'director', 'hod']}><L><Departments /></L></RoleRoute>} />
@@ -220,6 +224,8 @@ export default function App() {
             <Route path="okrs" element={<RoleRoute allowedRoles={['admin', 'pastor', 'director', 'hod']}><L><Okrs /></L></RoleRoute>} />
             <Route path="testimonies" element={<RoleRoute allowedRoles={['admin', 'pastor', 'director', 'hod']}><L><Testimonies /></L></RoleRoute>} />
             <Route path="settings" element={<RoleRoute allowedRoles={['admin', 'global_pastor']}><L><Settings /></L></RoleRoute>} />
+            <Route path="setup" element={<RoleRoute allowedRoles={['admin', 'pastor']}><L><Onboarding /></L></RoleRoute>} />
+            <Route path="data-management" element={<RoleRoute allowedRoles={['admin']}><L><DataManagement /></L></RoleRoute>} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

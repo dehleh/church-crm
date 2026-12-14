@@ -7,6 +7,7 @@ import {
   Award, Shield, UserCheck, Heart, Camera, AlertTriangle
 } from 'lucide-react';
 import { membersAPI, branchesAPI, departmentsAPI, fellowshipAPI } from '../api/services';
+import { dataManagementAPI } from '../api/services';
 import { getAssetUrl } from '../api/client';
 import Modal from '../components/ui/Modal';
 import CsvImportModal from '../components/ui/CsvImportModal';
@@ -693,6 +694,14 @@ export default function Members() {
     if (!deleteMemberTarget) return;
     setDeletingMember(true);
     try {
+      if (permanent) {
+        const reason = window.prompt('Why is this member’s personal data being erased? A second church administrator must approve the request.');
+        if (!reason?.trim()) return;
+        await dataManagementAPI.requestMemberErasure(deleteMemberTarget.id, reason.trim());
+        toast.success('Erasure request sent for a second administrator’s review');
+        setDeleteMemberTarget(null);
+        return;
+      }
       const res = await membersAPI.delete(deleteMemberTarget.id, { permanent });
       toast.success(res.data.message || (permanent ? 'Member permanently deleted' : 'Member deactivated'));
       setDeleteMemberTarget(null);
@@ -1584,7 +1593,7 @@ export default function Members() {
             </div>
 
             <p className="text-xs text-gray-600 leading-relaxed">
-              Choose whether to <strong>deactivate</strong> this member (preserves attendance, tithing & discipleship records, but marks them inactive) or <strong>permanently delete</strong> the member from the database.
+              Deactivation keeps church records intact. Erasing personal details requires a second administrator’s approval and preserves financial and audit references in anonymized form.
             </p>
 
             <div className="pt-2 flex flex-col sm:flex-row gap-2 justify-end border-t border-gray-100">
@@ -1607,15 +1616,15 @@ export default function Members() {
                   <span>Deactivate (Soft Delete)</span>
                 </button>
               )}
-              <button
+              {['admin', 'head_pastor', 'senior_pastor', 'church_admin'].includes(user?.role) && <button
                 type="button"
                 onClick={() => confirmDeleteMember(true)}
                 disabled={deletingMember}
                 className="btn-primary bg-red-600 hover:bg-red-700 border-red-600 text-white text-xs flex items-center justify-center gap-1.5"
               >
                 {deletingMember ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
-                <span>Permanently Delete</span>
-              </button>
+                <span>Request PII Erasure</span>
+              </button>}
             </div>
           </div>
         )}

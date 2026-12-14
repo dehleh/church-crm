@@ -85,6 +85,7 @@ const setPassword = async (req, res) => {
        SET password_hash = $1,
            portal_invited_at = COALESCE(portal_invited_at, NOW()),
            membership_status = 'active',
+           deactivated_at = NULL,
            set_password_token = NULL,
            set_password_expires_at = NULL,
            portal_last_login_at = NOW()

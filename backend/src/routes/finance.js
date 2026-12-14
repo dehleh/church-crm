@@ -111,4 +111,16 @@ router.post('/categories', authorize('admin', 'pastor', 'finance'), [
 const csv = require('../controllers/csvImportController');
 router.post('/transactions/import', authorize('admin', 'pastor', 'finance'), csv.importTransactions);
 
+const reconciliation = require('../controllers/reconciliationController');
+router.get('/reconciliation', authorize('admin', 'pastor', 'finance'), reconciliation.listBatches);
+router.post('/reconciliation/import', authorize('admin', 'pastor', 'finance'), reconciliation.importStatement);
+router.get('/reconciliation/:batchId', authorize('admin', 'pastor', 'finance'), reconciliation.getBatch);
+router.post('/reconciliation/:batchId/complete', authorize('admin', 'pastor', 'finance'), reconciliation.completeBatch);
+router.post('/reconciliation/entries/:entryId/match', authorize('admin', 'pastor', 'finance'), [
+  body('transactionId').isUUID(),
+], handleValidationErrors, reconciliation.matchEntry);
+router.post('/reconciliation/entries/:entryId/ignore', authorize('admin', 'pastor', 'finance'), [
+  body('reason').isString().trim().isLength({ min: 5, max: 500 }),
+], handleValidationErrors, reconciliation.ignoreEntry);
+
 module.exports = router;

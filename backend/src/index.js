@@ -167,6 +167,8 @@ app.use('/api/reports', require('./routes/reports'));
 app.use('/api/budgets', require('./routes/budgets'));
 app.use('/api/follow-ups', require('./routes/followUps'));
 app.use('/api/settings', require('./routes/settings'));
+app.use('/api/onboarding', require('./routes/onboarding'));
+app.use('/api/data-management', require('./routes/dataManagement'));
 app.use('/api/search', require('./routes/search'));
 app.use('/api/groups', require('./routes/groups'));
 app.use('/api/assets', require('./routes/assets'));

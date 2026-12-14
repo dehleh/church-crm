@@ -7,7 +7,7 @@ import {
   MessageSquare, ShieldCheck, BarChart2, PiggyBank, CheckSquare,
   Settings, PhoneCall, Users2, Package, HandHeart, Heart,
   User, KeyRound, ClipboardList, Globe, Home, BookOpen, GraduationCap,
-  Clock, CreditCard, Sparkles, Target, Smartphone, BellRing, Send
+  Clock, CreditCard, Sparkles, Target, Smartphone, BellRing, Send, FileSpreadsheet
 } from 'lucide-react';
 import toast from 'react-hot-toast';
 import { useAuth } from '../../context/AuthContext';
@@ -31,6 +31,7 @@ const NAV = [
   {
     group: 'Overview', items: [
       { to: '/dashboard', icon: LayoutDashboard, label: 'Dashboard', allowedRoles: ['admin', 'pastor', 'director', 'finance', 'hod'] },
+      { to: '/setup', icon: CheckSquare, label: 'Church Setup', allowedRoles: ['admin', 'pastor'] },
     ]
   },
   {
@@ -63,6 +64,7 @@ const NAV = [
   {
     group: 'Finance', items: [
       { to: '/finance', icon: DollarSign, label: 'Finance & Giving', allowedRoles: ['admin', 'pastor', 'finance'] },
+      { to: '/finance/reconciliation', icon: FileSpreadsheet, label: 'Giving Reconciliation', allowedRoles: ['admin', 'pastor', 'finance'] },
       { to: '/giving-campaigns', icon: HeartHandshake, label: 'Campaigns & Projects', allowedRoles: ['admin', 'pastor', 'finance'] },
       { to: '/budgets', icon: PiggyBank, label: 'Budgets', allowedRoles: ['admin', 'pastor', 'director', 'hod', 'finance'] },
       { to: '/procurement', icon: ClipboardList, label: 'Procurement', allowedRoles: ['admin', 'pastor', 'director', 'finance', 'hod'] },
@@ -74,6 +76,7 @@ const NAV = [
       { to: '/users', icon: ShieldCheck, label: 'Users', allowedRoles: ['admin', 'global_pastor'] },
       { to: '/reports', icon: BarChart2, label: 'Reports', allowedRoles: ['admin', 'pastor', 'director', 'finance'] },
       { to: '/settings', icon: Settings, label: 'Settings', allowedRoles: ['admin', 'global_pastor'] },
+      { to: '/data-management', icon: ShieldCheck, label: 'Data Management', allowedRoles: ['admin'] },
     ]
   },
 ];

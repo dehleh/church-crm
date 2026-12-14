@@ -106,6 +106,12 @@ export const financeAPI = {
   categories: () => api.get('/finance/categories'),
   createCategory: (data) => api.post('/finance/categories', data),
   importTransactions: (data) => api.post('/finance/transactions/import', data),
+  reconciliationBatches: () => api.get('/finance/reconciliation'),
+  importStatement: (data) => api.post('/finance/reconciliation/import', data),
+  reconciliationBatch: (id) => api.get(`/finance/reconciliation/${id}`),
+  matchStatementEntry: (entryId, transactionId) => api.post(`/finance/reconciliation/entries/${entryId}/match`, { transactionId }),
+  ignoreStatementEntry: (entryId, reason) => api.post(`/finance/reconciliation/entries/${entryId}/ignore`, { reason }),
+  completeReconciliation: (batchId) => api.post(`/finance/reconciliation/${batchId}/complete`),
 };
 
 export const departmentsAPI = {
@@ -222,6 +228,20 @@ export const settingsAPI = {
   getMessaging: () => api.get('/settings/messaging'),
   updateMessaging: (data) => api.put('/settings/messaging', data),
   testMessaging: (data) => api.post('/settings/messaging/test', data),
+};
+
+export const onboardingAPI = {
+  checklist: () => api.get('/onboarding'),
+  acknowledge: (step, status = 'completed') => api.put(`/onboarding/steps/${step}`, { status }),
+};
+
+export const dataManagementAPI = {
+  retention: () => api.get('/data-management/retention'),
+  updateRetention: (data) => api.put('/data-management/retention', data),
+  exportChurch: () => api.get('/data-management/export', { responseType: 'blob' }),
+  privacyRequests: () => api.get('/data-management/privacy-requests'),
+  requestMemberErasure: (memberId, reason) => api.post(`/data-management/privacy-requests/members/${memberId}`, { reason }),
+  reviewPrivacyRequest: (id, decision, note) => api.post(`/data-management/privacy-requests/${id}/review`, { decision, note }),
 };
 
 export const searchAPI = {

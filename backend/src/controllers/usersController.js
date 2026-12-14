@@ -5,6 +5,34 @@ const crypto = require('crypto');
 const logger = require('../config/logger');
 const { sendEmail } = require('../services/emailService');
 
+const CHURCH_ADMIN_ROLES = new Set(['senior_pastor', 'head_pastor', 'admin', 'church_admin']);
+const ELEVATED_ROLES = new Set(['senior_pastor', 'head_pastor', 'admin', 'church_admin']);
+
+async function validateUserAssignment(req, role, branchId, departmentId) {
+  const actorCanGrantAdmins = req.user?.is_super_admin || CHURCH_ADMIN_ROLES.has(req.user?.role);
+  if (ELEVATED_ROLES.has(role) && !actorCanGrantAdmins) {
+    return { status: 403, message: 'Only a church administrator can grant administrator roles' };
+  }
+  if (['branch_admin', 'branch_pastor'].includes(role) && !branchId) {
+    return { status: 422, message: 'Branch administrators and pastors must be assigned to a branch' };
+  }
+  let branch = null;
+  if (branchId) {
+    const result = await query('SELECT id FROM branches WHERE id=$1 AND church_id=$2', [branchId, req.churchId]);
+    branch = result.rows[0];
+    if (!branch) return { status: 403, message: 'Branch does not belong to this church' };
+  }
+  if (departmentId) {
+    const result = await query('SELECT id,branch_id FROM departments WHERE id=$1 AND church_id=$2', [departmentId, req.churchId]);
+    const department = result.rows[0];
+    if (!department) return { status: 403, message: 'Department does not belong to this church' };
+    if (department.branch_id && department.branch_id !== branchId) {
+      return { status: 403, message: 'Department is outside the selected branch' };
+    }
+  }
+  return null;
+}
+
 const generateSecurePassword = () => {
   return crypto.randomBytes(12).toString('base64url').slice(0, 16) + 'A1!';
 };
@@ -27,6 +55,8 @@ const getUsers = async (req, res) => {
 const inviteUser = async (req, res) => {
   const { firstName, lastName, email, phone, role, branchId, departmentId } = req.body;
   try {
+    const assignmentError = await validateUserAssignment(req, role || 'hod', branchId, departmentId);
+    if (assignmentError) return res.status(assignmentError.status).json({ success: false, message: assignmentError.message });
     const existing = await query('SELECT id FROM users WHERE church_id=$1 AND email=$2', [req.churchId, email]);
     if (existing.rows[0]) return res.status(409).json({ success: false, message: 'Email already exists in this church' });
     const tempPassword = generateSecurePassword();
@@ -62,20 +92,46 @@ const updateUser = async (req, res) => {
     return res.status(400).json({ success: false, message: 'Cannot change your own role' });
   }
   try {
+    const { rows: targets } = await query('SELECT id,role,is_active,branch_id,department_id FROM users WHERE id=$1 AND church_id=$2', [id, req.churchId]);
+    const target = targets[0];
+    if (!target) return res.status(404).json({ success: false, message: 'User not found' });
+    const actorCanManageAdmins = req.user?.is_super_admin || CHURCH_ADMIN_ROLES.has(req.user?.role);
+    if (ELEVATED_ROLES.has(target.role) && !actorCanManageAdmins) {
+      return res.status(403).json({ success: false, message: 'Only a church administrator can change an administrator account' });
+    }
+    const nextRole = role || target.role;
+    const nextBranchId = branchId === undefined ? target.branch_id : branchId;
+    const nextDepartmentId = departmentId === undefined ? target.department_id : departmentId;
+    const assignmentError = await validateUserAssignment(req, nextRole, nextBranchId, nextDepartmentId);
+    if (assignmentError) return res.status(assignmentError.status).json({ success: false, message: assignmentError.message });
+    const administratorBeingRemoved = target.is_active && ELEVATED_ROLES.has(target.role)
+      && (isActive === false || (role && !ELEVATED_ROLES.has(nextRole)));
+    if (administratorBeingRemoved) {
+      const { rows: remaining } = await query(
+        `SELECT COUNT(*)::int AS count FROM users WHERE church_id=$1 AND id<>$2 AND is_active=true AND role=ANY($3::text[])`,
+        [req.churchId, id, [...ELEVATED_ROLES]]
+      );
+      if (remaining[0].count < 1) return res.status(409).json({ success: false, message: 'The church must keep at least one active administrator' });
+    }
     const { rows } = await query(
       `UPDATE users SET first_name=COALESCE($3,first_name), last_name=COALESCE($4,last_name),
-       phone=COALESCE($5,phone), role=COALESCE($6,role), branch_id=COALESCE($7,branch_id),
-       department_id=COALESCE($8,department_id),
+       phone=COALESCE($5,phone), role=COALESCE($6,role), branch_id=$7,
+       department_id=$8,
        is_active=COALESCE($9,is_active)
        WHERE id=$1 AND church_id=$2 RETURNING id,first_name,last_name,email,role,is_active,department_id`,
-      [id, req.churchId, firstName, lastName, phone, role, branchId, departmentId, isActive]
+      [id, req.churchId, firstName, lastName, phone, role, nextBranchId, nextDepartmentId, isActive]
     );
     if (!rows[0]) return res.status(404).json({ success: false, message: 'User not found' });
 
     // Audit log for role/status changes
-    if (role || isActive !== undefined) {
-      logger.info('User updated', { action: 'user_update', performedBy: req.user.id, targetUser: id, changes: { role, isActive, departmentId }, churchId: req.churchId });
-    }
+    await query(
+      `INSERT INTO audit_logs (church_id,user_id,action,resource_type,resource_id,old_values,new_values,ip_address,user_agent)
+       VALUES ($1,$2,'user_access_updated','user',$3,$4::jsonb,$5::jsonb,$6,$7)`,
+      [req.churchId, req.user.id, id,
+        JSON.stringify({ role: target.role, isActive: target.is_active, branchId: target.branch_id, departmentId: target.department_id }),
+        JSON.stringify({ role: rows[0].role, isActive: rows[0].is_active, branchId: rows[0].branch_id, departmentId: rows[0].department_id }),
+        req.ip || null, req.headers?.['user-agent'] || null]
+    );
 
     return res.json({ success: true, data: rows[0] });
   } catch (err) { return res.status(500).json({ success: false, message: 'Server error' }); }
@@ -84,6 +140,15 @@ const updateUser = async (req, res) => {
 const resetUserPassword = async (req, res) => {
   const { id } = req.params;
   try {
+    const { rows: targetUsers } = await query(
+      'SELECT id,role,email,first_name FROM users WHERE id=$1 AND church_id=$2', [id, req.churchId]
+    );
+    const target = targetUsers[0];
+    if (!target) return res.status(404).json({ success: false, message: 'User not found' });
+    const actorCanManageAdmins = req.user?.is_super_admin || CHURCH_ADMIN_ROLES.has(req.user?.role);
+    if (ELEVATED_ROLES.has(target.role) && !actorCanManageAdmins) {
+      return res.status(403).json({ success: false, message: 'Only a church administrator can reset an administrator password' });
+    }
     const tempPassword = generateSecurePassword();
     const passwordHash = await bcrypt.hash(tempPassword, 12);
     const { rows } = await query(
@@ -91,6 +156,11 @@ const resetUserPassword = async (req, res) => {
       [id, req.churchId, passwordHash]
     );
     if (!rows[0]) return res.status(404).json({ success: false, message: 'User not found' });
+    await query(
+      `INSERT INTO audit_logs (church_id,user_id,action,resource_type,resource_id,new_values,ip_address,user_agent)
+       VALUES ($1,$2,'user_password_reset','user',$3,$4::jsonb,$5,$6)`,
+      [req.churchId, req.user.id, id, JSON.stringify({ forcePasswordChange: true }), req.ip || null, req.headers?.['user-agent'] || null]
+    );
 
     // Send new password via email only
     try {
@@ -127,13 +197,16 @@ const deleteUser = async (req, res) => {
       return res.status(404).json({ success: false, message: 'User not found' });
     }
     const targetUser = targetUsers[0];
+    const actorCanManageAdmins = req.user?.is_super_admin || CHURCH_ADMIN_ROLES.has(req.user?.role);
+    if (ELEVATED_ROLES.has(targetUser.role) && !actorCanManageAdmins) {
+      return res.status(403).json({ success: false, message: 'Only a church administrator can remove an administrator account' });
+    }
 
     // Ensure we do not delete the last remaining active admin/head pastor
-    if (['admin', 'head_pastor'].includes(targetUser.role)) {
+    if (ELEVATED_ROLES.has(targetUser.role)) {
       const { rows: remainingAdmins } = await query(
-        `SELECT COUNT(*)::int as count FROM users 
-         WHERE church_id = $1 AND id != $2 AND role IN ('admin', 'head_pastor') AND is_active = true`,
-        [req.churchId, id]
+        'SELECT COUNT(*)::int AS count FROM users WHERE church_id=$1 AND id<>$2 AND role=ANY($3::text[]) AND is_active=true',
+        [req.churchId, id, [...ELEVATED_ROLES]]
       );
       if ((remainingAdmins[0]?.count || 0) < 1) {
         return res.status(400).json({

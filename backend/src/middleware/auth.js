@@ -40,6 +40,16 @@ const authenticate = async (req, res, next) => {
       req.churchId = rows[0].church_id;
     }
 
+    const tenantOverrides = [
+      req.params?.churchId, req.params?.church_id,
+      req.query?.churchId, req.query?.church_id,
+      req.body?.churchId, req.body?.church_id,
+    ].filter((value) => value !== undefined && value !== null && value !== '');
+    const isScopedImpersonation = Boolean(rows[0].is_super_admin && decoded.isImpersonating);
+    if ((!rows[0].is_super_admin || isScopedImpersonation) && tenantOverrides.some((tenantId) => tenantId !== req.churchId)) {
+      return res.status(403).json({ success: false, message: 'Church scope violation' });
+    }
+
     // License enforcement — block product use if no active license.
     // Exempt paths: auth, license intake, platform admin, public, contact,
     // member portal/auth, and self info endpoint.
@@ -63,16 +73,30 @@ const authenticate = async (req, res, next) => {
       }
     }
 
-    // Branch context: explicit query param overrides; branch-scoped roles are pinned.
+    // Branch context is pinned for branch roles and validated against the tenant for all others.
     const q = req.query || {};
+    const explicitBranchIds = [q.branchId, q.branch_id, req.params?.branchId, req.params?.branch_id,
+      req.body?.branchId, req.body?.branch_id]
+      .filter((value) => value !== undefined && value !== null && value !== '');
     const branchScopedRoles = ['branch_admin', 'branch_pastor'];
     if (branchScopedRoles.includes(rows[0].role)) {
+      if (!rows[0].branch_id) {
+        return res.status(403).json({ success: false, message: 'This branch account has no branch assignment' });
+      }
       req.branchId = rows[0].branch_id || null;
-      if (q.branchId && q.branchId !== req.branchId) {
+      if (explicitBranchIds.some((branchId) => branchId !== req.branchId)) {
         return res.status(403).json({ success: false, message: 'Branch scope violation' });
       }
     } else {
-      req.branchId = q.branchId || null;
+      req.branchId = explicitBranchIds[0] || null;
+      if (explicitBranchIds.length) {
+        const branches = await query('SELECT id FROM branches WHERE id = ANY($1::uuid[]) AND church_id = $2', [
+          [...new Set(explicitBranchIds)], req.churchId,
+        ]);
+        if (branches.rows.length !== new Set(explicitBranchIds).size) {
+          return res.status(403).json({ success: false, message: 'Branch does not belong to this church' });
+        }
+      }
     }
     next();
   } catch (err) {
