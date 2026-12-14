@@ -31,7 +31,7 @@ const NAV = [
   {
     group: 'Overview', items: [
       { to: '/dashboard', icon: LayoutDashboard, label: 'Dashboard', allowedRoles: ['admin', 'pastor', 'director', 'finance', 'hod'] },
-      { to: '/setup', icon: CheckSquare, label: 'Church Setup', allowedRoles: ['admin', 'pastor'] },
+      { to: '/setup', icon: CheckSquare, label: 'Ministry Setup', allowedRoles: ['admin', 'pastor'] },
     ]
   },
   {

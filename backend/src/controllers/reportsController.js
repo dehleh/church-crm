@@ -801,7 +801,7 @@ const getSeniorPastorBrief = async (req, res) => {
     const memRes = await query(
       `SELECT
          COUNT(*) as total_members,
-         COUNT(*) FILTER (WHERE status = 'active') as active_members,
+         COUNT(*) FILTER (WHERE membership_status = 'active') as active_members,
          COUNT(*) FILTER (WHERE LOWER(gender) = 'female') as female_count,
          COUNT(*) FILTER (WHERE LOWER(gender) = 'male') as male_count,
          COUNT(*) FILTER (WHERE marital_status = 'married') as married_count,
@@ -825,8 +825,8 @@ const getSeniorPastorBrief = async (req, res) => {
     // 3. Financial overview (Income, Expenses, Net)
     const finRes = await query(
       `SELECT
-         COALESCE(SUM(amount) FILTER (WHERE type = 'income' AND EXTRACT(YEAR FROM transaction_date) = $${bParams.length + 1}), 0) as total_income,
-         COALESCE(SUM(amount) FILTER (WHERE type = 'expense' AND EXTRACT(YEAR FROM transaction_date) = $${bParams.length + 1}), 0) as total_expense
+         COALESCE(SUM(amount) FILTER (WHERE transaction_type = 'income' AND EXTRACT(YEAR FROM transaction_date) = $${bParams.length + 1}), 0) as total_income,
+         COALESCE(SUM(amount) FILTER (WHERE transaction_type = 'expense' AND EXTRACT(YEAR FROM transaction_date) = $${bParams.length + 1}), 0) as total_expense
        FROM transactions WHERE church_id = $1${branchCond}`,
       [...bParams, targetYear]
     );

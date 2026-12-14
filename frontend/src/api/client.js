@@ -107,7 +107,7 @@ api.interceptors.response.use(
       if (data?.errors?.length) {
         msg = data.errors.map(e => `${e.field}: ${e.message}`).join(', ');
       }
-      toast.error(msg);
+      if (!original?.suppressGlobalErrorToast) toast.error(msg);
     }
     return Promise.reject(err);
   }

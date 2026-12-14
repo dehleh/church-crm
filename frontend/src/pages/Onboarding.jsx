@@ -14,7 +14,7 @@ export default function Onboarding() {
       const response = await onboardingAPI.checklist();
       setData(response.data?.data || null);
     } catch {
-      toast.error('Could not load your church setup checklist');
+      toast.error('Could not load your ministry setup checklist');
     } finally {
       setLoading(false);
     }
@@ -41,8 +41,8 @@ export default function Onboarding() {
   return (
     <div className="max-w-4xl mx-auto p-4 sm:p-6 space-y-6">
       <header>
-        <p className="text-xs font-semibold uppercase tracking-wider text-indigo-600">Church setup</p>
-        <h1 className="mt-1 text-2xl font-bold text-gray-900">Get your church ready</h1>
+        <p className="text-xs font-semibold uppercase tracking-wider text-indigo-600">Ministry setup</p>
+        <h1 className="mt-1 text-2xl font-bold text-gray-900">Get your ministry ready</h1>
         <p className="mt-2 text-sm text-gray-600">Complete the essentials first. You can return to optional setup later.</p>
       </header>
       <section className="rounded-xl border border-indigo-100 bg-indigo-50 p-5" aria-live="polite">

@@ -64,6 +64,7 @@ export default function Reports() {
   // Report Data States
   const [loading, setLoading] = useState(false);
   const [reportData, setReportData] = useState(null);
+  const [reportError, setReportError] = useState('');
 
   // Raw Tabular Data States
   const [rawEntity, setRawEntity] = useState('members');
@@ -74,6 +75,7 @@ export default function Reports() {
 
   const fetchActiveReport = useCallback(async () => {
     setLoading(true);
+    setReportError('');
     try {
       const params = { year: selectedYear };
       if (customRange.startDate) params.startDate = customRange.startDate;
@@ -105,7 +107,7 @@ export default function Reports() {
         setReportData(res.data.data);
       }
     } catch (err) {
-      toast.error('Failed to load report data');
+      setReportError(err.response?.data?.message || 'Failed to load report data. Please try again.');
     } finally {
       setLoading(false);
     }
@@ -244,6 +246,12 @@ export default function Reports() {
           <div className="p-20 text-center bg-white rounded-2xl border border-gray-100">
             <Loader2 size={32} className="animate-spin text-brand-600 mx-auto mb-3" />
             <p className="text-sm text-gray-500 font-medium">Generating executive analytics...</p>
+          </div>
+        ) : reportError ? (
+          <div role="alert" className="rounded-2xl border border-rose-200 bg-white p-8 text-center shadow-sm">
+            <p className="font-semibold text-gray-900">This report could not be loaded</p>
+            <p className="mt-2 text-sm text-gray-600">{reportError}</p>
+            <button type="button" onClick={fetchActiveReport} className="btn-secondary mt-4">Try again</button>
           </div>
         ) : (
           <>

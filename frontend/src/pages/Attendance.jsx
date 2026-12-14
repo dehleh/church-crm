@@ -339,7 +339,7 @@ function EventPicker() {
                   <th>Demographics (M / W / C / G)</th>
                   <th>Online</th>
                   <th>Total Present</th>
-                  <th className="text-right">Record / Check-In</th>
+                  <th className="sticky right-0 z-20 bg-gray-50 text-right shadow-[-8px_0_12px_-10px_rgba(15,23,42,0.35)]">Record / Check-In</th>
                 </tr>
               </thead>
               <tbody>
@@ -398,7 +398,7 @@ function EventPicker() {
                           {headcount > 0 ? `${headcount.toLocaleString()} Present` : 'Pending'}
                         </span>
                       </td>
-                      <td>
+                      <td className="sticky right-0 z-10 bg-white shadow-[-8px_0_12px_-10px_rgba(15,23,42,0.25)]">
                         <div className="flex items-center justify-end gap-1.5 whitespace-nowrap">
                           <button
                             onClick={() => navigate(`/events/${ev.id}/attendance?tab=headcount`)}

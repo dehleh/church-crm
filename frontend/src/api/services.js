@@ -185,17 +185,19 @@ export const usersAPI = {
   delete: (id, params) => api.delete(`/users/${id}`, { params }),
 };
 
+const reportRequest = (path, params) => api.get(path, { params, suppressGlobalErrorToast: true });
+
 export const reportsAPI = {
-  seniorPastorBrief: (params) => api.get('/reports/senior-pastor-brief', { params }),
-  members: (params) => api.get('/reports/members', { params }),
-  finance: (params) => api.get('/reports/finance', { params }),
-  attendance: (params) => api.get('/reports/attendance', { params }),
-  firstTimers: (params) => api.get('/reports/first-timers', { params }),
-  friendshipUnit: (params) => api.get('/reports/friendship-unit', { params }),
-  hangoutAssimilation: (params) => api.get('/reports/hangout-assimilation', { params }),
-  financeExecutive: (params) => api.get('/reports/finance-executive', { params }),
-  budgetPerformance: (params) => api.get('/reports/budget-performance', { params }),
-  procurementAudit: (params) => api.get('/reports/procurement-audit', { params }),
+  seniorPastorBrief: (params) => reportRequest('/reports/senior-pastor-brief', params),
+  members: (params) => reportRequest('/reports/members', params),
+  finance: (params) => reportRequest('/reports/finance', params),
+  attendance: (params) => reportRequest('/reports/attendance', params),
+  firstTimers: (params) => reportRequest('/reports/first-timers', params),
+  friendshipUnit: (params) => reportRequest('/reports/friendship-unit', params),
+  hangoutAssimilation: (params) => reportRequest('/reports/hangout-assimilation', params),
+  financeExecutive: (params) => reportRequest('/reports/finance-executive', params),
+  budgetPerformance: (params) => reportRequest('/reports/budget-performance', params),
+  procurementAudit: (params) => reportRequest('/reports/procurement-audit', params),
 };
 
 export const budgetsAPI = {
