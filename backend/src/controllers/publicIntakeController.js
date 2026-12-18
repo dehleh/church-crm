@@ -95,6 +95,9 @@ const getIntakeContext = async (req, res) => {
 
 const submitFirstTimer = async (req, res) => {
   try {
+    if (!(req.body.photoUrl || req.body.profilePhotoUrl || req.body.profile_photo_url || req.body.photo_url)) {
+      return res.status(400).json({ success: false, message: 'Please upload or take a headshot before submitting.' });
+    }
     const church = await getChurchBySlug(req.params.slug);
     if (!church) {
       return res.status(404).json({ success: false, message: 'Church not found' });
@@ -117,6 +120,9 @@ const { sendWhatsApp, sendSMS } = require('../services/smsService');
 
 const submitMember = async (req, res) => {
   try {
+    if (!(req.body.profilePhotoUrl || req.body.profile_photo_url || req.body.photoUrl || req.body.photo_url)) {
+      return res.status(400).json({ success: false, message: 'Please upload or take a headshot before submitting.' });
+    }
     const church = await getChurchBySlug(req.params.slug);
     if (!church) {
       return res.status(404).json({ success: false, message: 'Church not found' });

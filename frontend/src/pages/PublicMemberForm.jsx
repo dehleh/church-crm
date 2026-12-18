@@ -1,10 +1,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useParams, useSearchParams, Link } from 'react-router-dom';
 import {
-  Church, Loader2, Send, Award, Shield, UserCheck, Sparkles, Users, Briefcase, Heart,
+  Church, Loader2, Send, Award, Shield, UserCheck, Sparkles, Users, Briefcase, Heart, Camera,
   KeyRound, Copy, CheckCircle2, ArrowRight, Smartphone, Baby, Plus, Trash2, AlertCircle
 } from 'lucide-react';
 import { publicIntakeAPI } from '../api/services';
+import { getAssetUrl } from '../api/client';
 import { applyChurchTheme } from '../utils/theme';
 import toast from 'react-hot-toast';
 
@@ -16,6 +17,7 @@ export default function PublicMemberForm() {
   const [meta, setMeta] = useState(null);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const [submissionData, setSubmissionData] = useState(null);
   const [assignedCell, setAssignedCell] = useState(null);
@@ -24,6 +26,8 @@ export default function PublicMemberForm() {
     firstName: '',
     lastName: '',
     email: '',
+    photoUrl: '',
+    profilePhotoUrl: '',
     phone: '',
     gender: '',
     dateOfBirth: '',
@@ -92,6 +96,30 @@ export default function PublicMemberForm() {
 
   const set = (key) => (event) => setForm((prev) => ({ ...prev, [key]: event.target.value }));
   const setBool = (key) => (event) => setForm((prev) => ({ ...prev, [key]: event.target.checked }));
+
+  const handlePhotoUpload = async (event) => {
+    const file = event.target.files?.[0];
+    if (!file) return;
+    if (file.size > 5 * 1024 * 1024) {
+      event.target.value = '';
+      return toast.error('Headshot must be less than 5MB');
+    }
+    const upload = new FormData();
+    upload.append('photo', file);
+    setUploadingPhoto(true);
+    try {
+      const response = await publicIntakeAPI.uploadPhoto(churchSlug, upload);
+      const photoUrl = response.data?.photoUrl || response.data?.data?.photoUrl;
+      if (!photoUrl) throw new Error('Photo upload did not return a URL');
+      setForm((prev) => ({ ...prev, photoUrl, profilePhotoUrl: photoUrl }));
+      toast.success('Headshot uploaded');
+    } catch {
+      toast.error('Could not upload headshot. Please try again.');
+    } finally {
+      setUploadingPhoto(false);
+      event.target.value = '';
+    }
+  };
 
   const handleAddChild = () => {
     setForm(prev => {
@@ -183,6 +211,11 @@ export default function PublicMemberForm() {
     event.preventDefault();
     if (!form.firstName.trim() || !form.lastName.trim() || !form.email.trim() || !form.phone.trim() || !form.gender || !form.dateOfBirth || !form.maritalStatus || !form.address.trim()) {
       toast.error('Please complete all required fields');
+      return;
+    }
+
+    if (!(form.profilePhotoUrl || form.photoUrl)) {
+      toast.error('Please upload or take a headshot before submitting');
       return;
     }
 
@@ -429,6 +462,25 @@ export default function PublicMemberForm() {
           )}
 
           <form onSubmit={handleSubmit} className="space-y-6">
+              <div className="flex flex-col sm:flex-row items-center gap-4 rounded-2xl border border-emerald-100 bg-emerald-50/60 p-4 text-center sm:text-left">
+                {form.profilePhotoUrl ? (
+                  <img src={getAssetUrl(form.profilePhotoUrl)} alt="Your headshot" className="h-20 w-20 rounded-full border-2 border-emerald-300 object-cover" />
+                ) : (
+                  <div className="flex h-20 w-20 shrink-0 items-center justify-center rounded-full border-2 border-dashed border-emerald-300 bg-emerald-100 text-emerald-700"><Camera size={26} /></div>
+                )}
+                <div className="flex-1">
+                  <p className="text-sm font-semibold text-gray-900">Member headshot <span className="text-rose-600">* Required</span></p>
+                  <p className="mt-1 text-xs text-gray-600">Take a selfie or choose a clear photo. It will appear on your member profile.</p>
+                  <div className="mt-2 flex flex-wrap justify-center gap-2 sm:justify-start">
+                    <label className="btn-secondary inline-flex cursor-pointer items-center gap-1.5 px-3 py-1.5 text-xs">
+                      {uploadingPhoto ? <Loader2 size={13} className="animate-spin" /> : <Camera size={13} />}
+                      {uploadingPhoto ? 'Uploading…' : form.profilePhotoUrl ? 'Change headshot' : 'Take / upload headshot'}
+                      <input type="file" accept="image/*" capture="user" className="hidden" onChange={handlePhotoUpload} disabled={uploadingPhoto} />
+                    </label>
+                    {form.profilePhotoUrl && <button type="button" onClick={() => setForm((prev) => ({ ...prev, photoUrl: '', profilePhotoUrl: '' }))} className="px-2 py-1.5 text-xs text-rose-600">Remove</button>}
+                  </div>
+                </div>
+              </div>
               {/* Personal Information */}
               <div>
                 <h3 className="text-sm font-semibold uppercase tracking-wider text-gray-500 mb-3">1. Personal Information</h3>
@@ -957,7 +1009,7 @@ export default function PublicMemberForm() {
 
               <button
                 type="submit"
-                disabled={submitting}
+                disabled={submitting || uploadingPhoto}
                 className="btn-primary w-full justify-center inline-flex items-center gap-2 py-3.5 text-base font-semibold shadow-lg shadow-emerald-500/20"
               >
                 {submitting ? <Loader2 size={18} className="animate-spin" /> : <Send size={18} />}

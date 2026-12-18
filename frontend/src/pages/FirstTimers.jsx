@@ -173,6 +173,7 @@ export default function FirstTimers() {
     if (!form.gender) errs.gender = 'Gender is required';
     if (!form.visitDate) errs.visitDate = 'Visit date is required';
     if (!form.howDidYouHear) errs.howDidYouHear = 'This field is required';
+    if (modal === 'add' && !(form.photoUrl || form.profilePhotoUrl)) errs.photo = 'A headshot is required for new first timers';
     setFormErrors(errs);
     if (Object.keys(errs).length > 0) return toast.error('Please fill all required fields');
     setSaving(true);
@@ -593,7 +594,7 @@ export default function FirstTimers() {
               )}
             </div>
             <div className="flex-1">
-              <label className="text-xs font-semibold text-gray-800 block mb-1">Guest Photo (Live Capture or Upload)</label>
+              <label className="text-xs font-semibold text-gray-800 block mb-1">First Timer Headshot {modal === 'add' ? '* Required' : '(Live Capture or Upload)'}</label>
               <div className="flex items-center gap-2">
                 <label className="btn-secondary text-xs py-1.5 px-3 cursor-pointer flex items-center gap-1.5 hover:bg-gray-100">
                   <Camera size={14} />
@@ -617,6 +618,7 @@ export default function FirstTimers() {
                   </button>
                 )}
               </div>
+              {formErrors.photo && <p className="text-xs text-red-600 mt-1">{formErrors.photo}</p>}
               <p className="text-[11px] text-gray-500 mt-1">Gives Friendship team visual recognition to warmly greet guests.</p>
             </div>
           </div>

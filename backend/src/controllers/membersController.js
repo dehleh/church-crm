@@ -5,6 +5,35 @@ const { createMemberRecord } = require('../services/intakeService');
 const paymentService = require('../services/paymentService');
 const { resolveWriteBranchId, applyBranchFilter } = require('../utils/branchScope');
 
+const normalizeHouseholdChildrenCounts = async (churchId, members) => {
+  const familyIds = [...new Set(members
+    .filter((member) => member.family_role !== 'child')
+    .map((member) => member.family_id || member.id))];
+  if (!familyIds.length) return members;
+
+  const householdChildren = await query(
+    `SELECT family_id,
+            COUNT(*) FILTER (WHERE date_of_birth IS NULL OR date_of_birth > CURRENT_DATE - INTERVAL '13 years')::int AS children_count,
+            COUNT(*) FILTER (WHERE date_of_birth IS NOT NULL AND date_of_birth <= CURRENT_DATE - INTERVAL '13 years')::int AS teenagers_count
+     FROM members
+     WHERE church_id = $1 AND family_id = ANY($2::uuid[]) AND family_role = 'child'
+     GROUP BY family_id`,
+    [churchId, familyIds]
+  );
+  const countsByFamily = new Map(householdChildren.rows.map((family) => [family.family_id, family]));
+  return members.map((member) => {
+    if (member.family_role === 'child') return member;
+    const counts = countsByFamily.get(member.family_id || member.id);
+    if (!counts) return member;
+    return {
+      ...member,
+      children_count: counts.children_count,
+      teenagers_count: counts.teenagers_count,
+      has_children: counts.children_count + counts.teenagers_count > 0,
+    };
+  });
+};
+
 // GET /api/members
 const getMembers = async (req, res) => {
   const { page = 1, limit = 20, search, status, branchId, departmentId, isWorker, hasChildren, cellId, birthdayMonth, designation } = req.query;
@@ -78,9 +107,11 @@ const getMembers = async (req, res) => {
       params
     );
 
+    const membersWithHouseholdCounts = await normalizeHouseholdChildrenCounts(churchId, rows);
+
     return res.json({
       success: true,
-      data: rows,
+      data: membersWithHouseholdCounts,
       pagination: { total, page: parseInt(page), limit: parseInt(limit), totalPages: Math.ceil(total / limit) }
     });
   } catch (err) {
@@ -118,7 +149,7 @@ const getMember = async (req, res) => {
       params
     );
     if (!rows[0]) return res.status(404).json({ success: false, message: 'Member not found' });
-    const member = rows[0];
+    const [member] = await normalizeHouseholdChildrenCounts(req.churchId, [rows[0]]);
 
     let householdMembers = [];
     if (member.family_id) {
@@ -142,6 +173,9 @@ const getMember = async (req, res) => {
 // POST /api/members
 const createMember = async (req, res) => {
   try {
+    if (!(req.body.profilePhotoUrl || req.body.profile_photo_url || req.body.photoUrl || req.body.photo_url)) {
+      return res.status(400).json({ success: false, message: 'A member headshot is required before registration.' });
+    }
     const resolvedBranch = resolveWriteBranchId(req, req.body?.branchId);
     const payload = resolvedBranch !== null ? { ...req.body, branchId: resolvedBranch } : req.body;
     const record = await createMemberRecord({ churchId: req.churchId, data: payload, user: req.user });
@@ -322,7 +356,7 @@ const getFamily = async (req, res) => {
       [id, churchId]
     );
     if (!memberRows[0]) return res.status(404).json({ success: false, message: 'Member not found' });
-    const member = memberRows[0];
+    const [member] = await normalizeHouseholdChildrenCounts(churchId, memberRows);
 
     const familyId = member.family_id || member.id;
     const { rows: householdMembers } = await query(
@@ -387,34 +421,44 @@ const getMemberStats = async (req, res) => {
     let branchCond = '';
     if (req.branchId) {
       params.push(req.branchId);
-      branchCond = ' AND branch_id = $2';
+      branchCond = ' AND m.branch_id = $2';
     }
     const { rows } = await query(
-      `SELECT
-        COUNT(*) FILTER (WHERE membership_status = 'active') as active,
-        COUNT(*) FILTER (WHERE membership_status = 'pending_review') as pending_review,
-        COUNT(*) FILTER (WHERE membership_status = 'inactive') as inactive,
-        COUNT(*) FILTER (WHERE membership_class = 'child') as children,
-        COUNT(*) FILTER (WHERE membership_class = 'youth') as youth,
-        COALESCE(SUM(children_count) FILTER (WHERE is_primary_family_contact = true OR is_primary_family_contact IS NULL), 0)::int as total_children,
-        COALESCE(SUM(teenagers_count) FILTER (WHERE is_primary_family_contact = true OR is_primary_family_contact IS NULL), 0)::int as total_teenagers,
-        COUNT(DISTINCT COALESCE(family_id, id)) FILTER (WHERE has_children = true OR COALESCE(children_count, 0) > 0 OR COALESCE(teenagers_count, 0) > 0) as families_with_children,
-        COUNT(DISTINCT family_id) FILTER (WHERE spouse_id IS NOT NULL) as married_households_count,
-        COUNT(*) FILTER (WHERE is_worker = true) as workers_count,
-        COUNT(*) FILTER (WHERE designation = 'pastor') as pastors_count,
-        COUNT(*) FILTER (WHERE designation = 'director') as directors_count,
-        COUNT(*) FILTER (WHERE designation = 'hod') as hods_count,
-        COUNT(*) FILTER (WHERE designation = 'minister') as ministers_count,
-        COUNT(*) FILTER (WHERE fellowship_cell_id IS NOT NULL) as cell_members_count,
-        COUNT(*) FILTER (WHERE date_of_birth IS NOT NULL AND EXTRACT(MONTH FROM date_of_birth) = EXTRACT(MONTH FROM CURRENT_DATE)) as birthdays_this_month,
-        COUNT(*) FILTER (WHERE date_of_birth IS NOT NULL AND EXTRACT(MONTH FROM date_of_birth) = EXTRACT(MONTH FROM CURRENT_DATE) AND EXTRACT(DAY FROM date_of_birth) = EXTRACT(DAY FROM CURRENT_DATE)) as birthdays_today,
-        COUNT(*) FILTER (WHERE marital_status = 'married') as married_members_count,
-        COUNT(*) FILTER (WHERE wedding_anniversary_date IS NOT NULL AND EXTRACT(MONTH FROM wedding_anniversary_date) = EXTRACT(MONTH FROM CURRENT_DATE)) as anniversaries_this_month,
-        COUNT(*) FILTER (WHERE wedding_anniversary_date IS NOT NULL AND EXTRACT(MONTH FROM wedding_anniversary_date) = EXTRACT(MONTH FROM CURRENT_DATE) AND EXTRACT(DAY FROM wedding_anniversary_date) = EXTRACT(DAY FROM CURRENT_DATE)) as anniversaries_today,
-        COUNT(*) FILTER (WHERE gender = 'male') as male,
-        COUNT(*) FILTER (WHERE gender = 'female') as female,
-        COUNT(*) FILTER (WHERE created_at >= NOW() - INTERVAL '30 days') as new_this_month
-       FROM members WHERE church_id = $1${branchCond}`,
+      `WITH linked_child_counts AS (
+         SELECT church_id, family_id,
+                COUNT(*) FILTER (WHERE date_of_birth IS NULL OR date_of_birth > CURRENT_DATE - INTERVAL '13 years')::int AS children_count,
+                COUNT(*) FILTER (WHERE date_of_birth IS NOT NULL AND date_of_birth <= CURRENT_DATE - INTERVAL '13 years')::int AS teenagers_count
+         FROM members
+         WHERE family_id IS NOT NULL AND family_role = 'child'
+         GROUP BY church_id, family_id
+       )
+       SELECT
+        COUNT(*) FILTER (WHERE m.membership_status = 'active') as active,
+        COUNT(*) FILTER (WHERE m.membership_status = 'pending_review') as pending_review,
+        COUNT(*) FILTER (WHERE m.membership_status = 'inactive') as inactive,
+        COUNT(*) FILTER (WHERE m.membership_class = 'child') as children,
+        COUNT(*) FILTER (WHERE m.membership_class = 'youth') as youth,
+        COALESCE(SUM(CASE WHEN cc.family_id IS NOT NULL THEN cc.children_count ELSE COALESCE(m.children_count, 0) END) FILTER (WHERE m.is_primary_family_contact = true OR m.is_primary_family_contact IS NULL), 0)::int as total_children,
+        COALESCE(SUM(CASE WHEN cc.family_id IS NOT NULL THEN cc.teenagers_count ELSE COALESCE(m.teenagers_count, 0) END) FILTER (WHERE m.is_primary_family_contact = true OR m.is_primary_family_contact IS NULL), 0)::int as total_teenagers,
+        COUNT(DISTINCT COALESCE(m.family_id, m.id)) FILTER (WHERE m.has_children = true OR COALESCE(m.children_count, 0) > 0 OR COALESCE(m.teenagers_count, 0) > 0) as families_with_children,
+        COUNT(DISTINCT m.family_id) FILTER (WHERE m.spouse_id IS NOT NULL) as married_households_count,
+        COUNT(*) FILTER (WHERE m.is_worker = true) as workers_count,
+        COUNT(*) FILTER (WHERE m.designation = 'pastor') as pastors_count,
+        COUNT(*) FILTER (WHERE m.designation = 'director') as directors_count,
+        COUNT(*) FILTER (WHERE m.designation = 'hod') as hods_count,
+        COUNT(*) FILTER (WHERE m.designation = 'minister') as ministers_count,
+        COUNT(*) FILTER (WHERE m.fellowship_cell_id IS NOT NULL) as cell_members_count,
+        COUNT(*) FILTER (WHERE m.date_of_birth IS NOT NULL AND EXTRACT(MONTH FROM m.date_of_birth) = EXTRACT(MONTH FROM CURRENT_DATE)) as birthdays_this_month,
+        COUNT(*) FILTER (WHERE m.date_of_birth IS NOT NULL AND EXTRACT(MONTH FROM m.date_of_birth) = EXTRACT(MONTH FROM CURRENT_DATE) AND EXTRACT(DAY FROM m.date_of_birth) = EXTRACT(DAY FROM CURRENT_DATE)) as birthdays_today,
+        COUNT(*) FILTER (WHERE m.marital_status = 'married') as married_members_count,
+        COUNT(*) FILTER (WHERE m.wedding_anniversary_date IS NOT NULL AND EXTRACT(MONTH FROM m.wedding_anniversary_date) = EXTRACT(MONTH FROM CURRENT_DATE)) as anniversaries_this_month,
+        COUNT(*) FILTER (WHERE m.wedding_anniversary_date IS NOT NULL AND EXTRACT(MONTH FROM m.wedding_anniversary_date) = EXTRACT(MONTH FROM CURRENT_DATE) AND EXTRACT(DAY FROM m.wedding_anniversary_date) = EXTRACT(DAY FROM CURRENT_DATE)) as anniversaries_today,
+        COUNT(*) FILTER (WHERE m.gender = 'male') as male,
+        COUNT(*) FILTER (WHERE m.gender = 'female') as female,
+        COUNT(*) FILTER (WHERE m.created_at >= NOW() - INTERVAL '30 days') as new_this_month
+       FROM members m
+       LEFT JOIN linked_child_counts cc ON cc.church_id = m.church_id AND cc.family_id = m.family_id
+       WHERE m.church_id = $1${branchCond}`,
       params
     );
     return res.json({ success: true, data: rows[0] });

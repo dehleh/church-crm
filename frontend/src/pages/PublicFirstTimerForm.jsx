@@ -106,6 +106,11 @@ export default function PublicFirstTimerForm() {
       return;
     }
 
+    if (!(form.photoUrl || form.profilePhotoUrl)) {
+      toast.error('Please upload or take a headshot before submitting');
+      return;
+    }
+
     if (!form.consentGiven) {
       toast.error('Please confirm your consent to the data handling & privacy policy');
       return;
@@ -200,8 +205,8 @@ export default function PublicFirstTimerForm() {
                   </div>
                 )}
                 <div className="flex-1">
-                  <h4 className="font-bold text-sm text-gray-900">Take or Upload Your Photo</h4>
-                  <p className="text-xs text-gray-500 mt-0.5">Helps our pastoral leadership and friendship team recognise and connect with you!</p>
+                  <h4 className="font-bold text-sm text-gray-900">Headshot <span className="text-rose-600">* Required</span></h4>
+                  <p className="text-xs text-gray-500 mt-0.5">Take a selfie or choose a clear photo so the team can recognise and welcome you.</p>
                   <div className="mt-2.5 flex flex-wrap gap-2 justify-center sm:justify-start">
                     <label className="btn-secondary text-xs cursor-pointer inline-flex items-center gap-1.5 py-1.5 px-3">
                       {uploadingPhoto ? <Loader2 size={13} className="animate-spin text-brand-600" /> : <Camera size={13} />}
@@ -374,7 +379,7 @@ export default function PublicFirstTimerForm() {
                 <span>I agree to receive church email announcements and updates. I can unsubscribe at any time.</span>
               </label>
 
-              <button type="submit" disabled={submitting} className="btn-primary w-full justify-center inline-flex items-center gap-2 py-3">
+              <button type="submit" disabled={submitting || uploadingPhoto} className="btn-primary w-full justify-center inline-flex items-center gap-2 py-3">
                 {submitting ? <Loader2 size={16} className="animate-spin" /> : <Send size={16} />}
                 Submit Visitor Card
               </button>

@@ -250,9 +250,22 @@ const createMemberRecord = async ({ churchId, data, user }) => {
 
   const memberNumber = await getNextMemberNumber({ query }, churchId, 'MBR', currentMembers);
 
-  const cCount = parseInt(childrenCount) || 0;
-  const tCount = parseInt(teenagersCount) || 0;
-  const userHasChildren = !!(hasChildren || cCount > 0 || tCount > 0);
+  const submittedChildren = Array.isArray(data.children)
+    ? data.children.filter((child) => child && typeof child.firstName === 'string' && child.firstName.trim())
+    : [];
+  const childCountsFromDetails = submittedChildren.reduce((counts, child) => {
+    if (!child.dateOfBirth) {
+      counts.children += 1;
+      return counts;
+    }
+    const age = Math.floor((Date.now() - new Date(child.dateOfBirth).getTime()) / (1000 * 60 * 60 * 24 * 365.25));
+    if (!Number.isFinite(age) || age < 13) counts.children += 1;
+    else counts.teenagers += 1;
+    return counts;
+  }, { children: 0, teenagers: 0 });
+  const cCount = submittedChildren.length ? childCountsFromDetails.children : (parseInt(childrenCount) || 0);
+  const tCount = submittedChildren.length ? childCountsFromDetails.teenagers : (parseInt(teenagersCount) || 0);
+  const userHasChildren = !!(hasChildren || cCount > 0 || tCount > 0 || submittedChildren.length > 0);
   const userDesignation = (designation || 'member').toLowerCase().trim();
   const userIsWorker = !!(isWorker || ['pastor', 'director', 'hod', 'minister', 'elder', 'worker'].includes(userDesignation));
   const finalLeadershipTitle = leadershipTitle || leadership_title || null;
@@ -421,11 +434,9 @@ const createMemberRecord = async ({ churchId, data, user }) => {
   }
 
   // Create linked child members in the household if children array provided
-  if (Array.isArray(data.children) && data.children.length > 0) {
-    const validChildren = data.children.filter(c => c && c.firstName && c.firstName.trim());
-    let addedCount = 0;
-    for (let i = 0; i < validChildren.length; i++) {
-      const ch = validChildren[i];
+  if (submittedChildren.length > 0) {
+    for (let i = 0; i < submittedChildren.length; i++) {
+      const ch = submittedChildren[i];
       const childId = uuidv4();
       const childMemberNumber = await getNextMemberNumber({ query }, churchId, 'KID', currentMembers + 1 + i);
       let calculatedAge = null;
@@ -478,22 +489,9 @@ const createMemberRecord = async ({ churchId, data, user }) => {
             `${firstName} ${lastName}`.trim(), phone || null
           ]
         );
-        addedCount++;
       } catch (childErr) {
         logger.warn('Failed to insert linked child member record', { error: childErr.message, child: ch.firstName });
       }
-    }
-
-    if (addedCount > 0) {
-      await query(
-        `UPDATE members
-         SET has_children = true,
-             children_count = COALESCE(children_count, 0) + $1
-         WHERE id = $2`,
-        [addedCount, id]
-      ).catch(() => {});
-      member.has_children = true;
-      member.children_count = (member.children_count || 0) + addedCount;
     }
   }
 

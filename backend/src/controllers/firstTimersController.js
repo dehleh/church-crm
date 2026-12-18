@@ -64,6 +64,9 @@ const getFirstTimers = async (req, res) => {
 
 const createFirstTimer = async (req, res) => {
   try {
+    if (!(req.body.photoUrl || req.body.profilePhotoUrl || req.body.profile_photo_url || req.body.photo_url)) {
+      return res.status(400).json({ success: false, message: 'A first timer headshot is required before registration.' });
+    }
     const resolvedBranch = resolveWriteBranchId(req, req.body?.branchId);
     const payload = resolvedBranch !== null ? { ...req.body, branchId: resolvedBranch } : req.body;
     const record = await createFirstTimerRecord({ churchId: req.churchId, data: payload });

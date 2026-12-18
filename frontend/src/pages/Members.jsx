@@ -40,7 +40,7 @@ const MONTHS = [
   { value: '12', label: 'December' },
 ];
 
-function MemberForm({ form, setForm, branches = [], departments = [], fellowshipCenters = [], errors = {} }) {
+function MemberForm({ form, setForm, branches = [], departments = [], fellowshipCenters = [], errors = {}, requirePhoto = false }) {
   const set = (k) => (e) => setForm(f => ({ ...f, [k]: e.target.value }));
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
 
@@ -88,7 +88,7 @@ function MemberForm({ form, setForm, branches = [], departments = [], fellowship
           )}
         </div>
         <div className="flex-1">
-          <label className="text-xs font-semibold text-gray-800 block mb-1">Member Photo (Live Capture or Upload)</label>
+          <label className="text-xs font-semibold text-gray-800 block mb-1">Member Headshot {requirePhoto ? '* Required' : '(Live Capture or Upload)'}</label>
           <div className="flex items-center gap-2">
             <label className="btn-secondary text-xs py-1.5 px-3 cursor-pointer flex items-center gap-1.5 hover:bg-gray-100">
               <Camera size={14} />
@@ -112,6 +112,7 @@ function MemberForm({ form, setForm, branches = [], departments = [], fellowship
               </button>
             )}
           </div>
+          {errors.profilePhoto && <p className="text-xs text-red-600 mt-1">{errors.profilePhoto}</p>}
           <p className="text-[11px] text-gray-500 mt-1">Displayed in directory, family units, and member recognition lists.</p>
         </div>
       </div>
@@ -669,6 +670,7 @@ export default function Members() {
     if (!form.dateOfBirth) errs.dateOfBirth = 'Date of birth is required';
     if (!form.maritalStatus) errs.maritalStatus = 'Marital status is required';
     if (!form.address?.trim()) errs.address = 'Address is required';
+    if (modal === 'add' && !(form.profilePhotoUrl || form.profile_photo_url)) errs.profilePhoto = 'A headshot is required for new members';
     setFormErrors(errs);
     if (Object.keys(errs).length > 0) return toast.error('Please fill all required fields');
 
@@ -1200,6 +1202,7 @@ export default function Members() {
           departments={departments}
           fellowshipCenters={fellowshipCenters}
           errors={formErrors}
+          requirePhoto={modal === 'add'}
         />
       </Modal>
 
